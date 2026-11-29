@@ -38,3 +38,18 @@ drawn inside the recorded subtree skips its own sample instead of drawing the
 layer into itself (a native renderer crash on the glass Library/Settings
 screens). The sources were vendored because the published `io.github.kyant0:backdrop`
 artifacts require a newer Jetpack Compose than this project targets.
+
+Kyant0/backdrop v2.0.0 (Auralis Now Playing port)
+-------------------------------------------------
+
+The Android backdrop source in
+
+    app/src/main/java/com/auralis/ui/nowplaying/glass/backdrop/
+
+was copied from the Auralis BitChord Port Kit's Apache-2.0 backdrop component,
+which identifies Kyant0/backdrop v2.0.0 and retains the upstream copyright and
+Apache-2.0 header in each source file. Only Kotlin package declarations and
+imports were renamed to `com.auralis.ui.nowplaying.glass.backdrop`.
+
+The new Now Playing `LiquidGlass.kt` modifier is an independent implementation
+of the documented effect chain and constants. No GPL-3.0 source was copied.
