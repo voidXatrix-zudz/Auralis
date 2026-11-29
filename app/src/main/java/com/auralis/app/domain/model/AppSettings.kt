@@ -117,6 +117,8 @@ data class AppSettings(
     val streamSource: StreamSourceMode = StreamSourceMode.AUTO,
     /** Include the embedded YouTube.js provider in the Auto stream race. On by default. */
     val youtubeJsEnabled: Boolean = true,
+    val jioSaavnEnabled: Boolean = true,
+    val jioSaavnFirst: Boolean = true,
     /** Reduce blur and heavy visual effects even on capable devices. */
     val reduceBlurAndEffects: Boolean = false,
     /** Download the matching lyrics alongside a downloaded song. */

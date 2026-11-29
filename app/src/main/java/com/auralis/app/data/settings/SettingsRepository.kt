@@ -122,6 +122,8 @@ private object Keys {
     val dataSaverEnabled = booleanPreferencesKey("data_saver_enabled")
     val streamSource = stringPreferencesKey("stream_source")
     val youtubeJsEnabled = booleanPreferencesKey("youtube_js_enabled")
+    val jioSaavnEnabled = booleanPreferencesKey("jiosaavn_enabled")
+    val jioSaavnFirst = booleanPreferencesKey("jiosaavn_first")
     val reduceBlurAndEffects = booleanPreferencesKey("reduce_blur_effects")
     val downloadLyricsWithSongs = booleanPreferencesKey("download_lyrics_with_songs")
     val cacheSizeMb = intPreferencesKey("cache_size_mb")
@@ -333,6 +335,8 @@ class SettingsRepository(private val context: Context) {
             dataSaverEnabled = this[Keys.dataSaverEnabled] ?: d.dataSaverEnabled,
             streamSource = this[Keys.streamSource]?.let { runCatching { StreamSourceMode.valueOf(it) }.getOrNull() } ?: d.streamSource,
             youtubeJsEnabled = this[Keys.youtubeJsEnabled] ?: d.youtubeJsEnabled,
+            jioSaavnEnabled = this[Keys.jioSaavnEnabled] ?: d.jioSaavnEnabled,
+            jioSaavnFirst = this[Keys.jioSaavnFirst] ?: d.jioSaavnFirst,
             reduceBlurAndEffects = this[Keys.reduceBlurAndEffects] ?: d.reduceBlurAndEffects,
             downloadLyricsWithSongs = this[Keys.downloadLyricsWithSongs] ?: d.downloadLyricsWithSongs,
             cacheSizeMb = this[Keys.cacheSizeMb] ?: d.cacheSizeMb,
@@ -408,6 +412,8 @@ class SettingsRepository(private val context: Context) {
         this[Keys.dataSaverEnabled] = s.dataSaverEnabled
         this[Keys.streamSource] = s.streamSource.name
         this[Keys.youtubeJsEnabled] = s.youtubeJsEnabled
+        this[Keys.jioSaavnEnabled] = s.jioSaavnEnabled
+        this[Keys.jioSaavnFirst] = s.jioSaavnFirst
         this[Keys.reduceBlurAndEffects] = s.reduceBlurAndEffects
         this[Keys.downloadLyricsWithSongs] = s.downloadLyricsWithSongs
         this[Keys.cacheSizeMb] = s.cacheSizeMb

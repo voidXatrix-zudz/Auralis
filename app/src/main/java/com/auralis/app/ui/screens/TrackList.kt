@@ -47,6 +47,9 @@ import com.auralis.app.ui.components.LocalDownloadActions
             Text(track.title.ifBlank { track.displayName },maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.onSurface)
             Text(track.artist.ifBlank { "Unknown artist" },maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        track.remoteProvider?.let { provider ->
+            Text(if (provider == "jiosaavn") "JioSaavn" else "YouTube", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp))
+        }
         if ((track.remoteId ?: track.id.removePrefix("yt:")) in dl.downloadedIds) {
             Text("Downloaded", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary, modifier=Modifier.padding(end=4.dp))
         }

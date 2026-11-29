@@ -170,23 +170,22 @@ import com.auralis.app.domain.model.AppSettings
 import com.auralis.app.domain.model.Lyrics
 import com.auralis.app.domain.model.LyricsSource
 import com.auralis.app.domain.model.PlayerBackground
+import com.auralis.app.domain.model.StreamInfo
 import com.auralis.app.domain.model.Track
 import com.auralis.app.data.lyrics.LyricsProviderCatalog
 import com.auralis.app.data.lyrics.LyricsProviderInfo
 import com.auralis.app.data.db.PlaylistEntity
-import com.auralis.app.data.youtube.AUDIO_UNKNOWN
 import com.auralis.app.data.youtube.YtPlaylist
-import com.auralis.app.data.youtube.isYouTubeTrack
 import com.auralis.app.glass.backdrop.backdrops.layerBackdrop
 import com.auralis.app.glass.backdrop.backdrops.rememberLayerBackdrop
 import com.auralis.app.playback.PlaybackController
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.AudioInfoSheet
+import com.auralis.app.ui.components.audioQualityLabel
+import com.auralis.app.ui.components.resolveAudioStreamInfoForTrack
 import com.auralis.app.ui.components.LocalDownloadActions
 import com.auralis.app.ui.components.PlayerBackgroundImage
 import com.auralis.app.ui.components.PlaylistPickerDialog
-import com.auralis.app.ui.components.QualityBadgeContent
-import com.auralis.app.ui.components.qualityBadgeContent
 import com.auralis.app.ui.components.rememberBluetoothAudioOutputName
 import com.auralis.app.ui.glass.GlassMaterialAlertDialog
 import com.auralis.app.ui.glass.GlassMenu
@@ -294,14 +293,15 @@ fun BlendNowPlayingScreen(
     val bluetoothOutputName = rememberBluetoothAudioOutputName()
     val deviceName = remember(context) { deviceDisplayName(context) }
     val duration = playback.durationMs.takeIf { it > 0 } ?: track.durationMs
-    val quality = remember(track) { track.qualityBadgeContent() }
-    // The timeline centre label: a streamed song shows the real codec the resolver actually selected
-    // with its bit rate ("OPUS · 160 kbps", "AAC · 160 kbps"), and stays "AUDIO" until it resolves. A
-    // local file keeps its own tag metadata exactly as before.
-    val qualityText = if (track.isYouTubeTrack()) {
-        playback.resolvedStream?.nowPlayingLabel ?: AUDIO_UNKNOWN
+    var localStreamInfo by remember(track.id, track.uri) { mutableStateOf<StreamInfo?>(null) }
+    LaunchedEffect(track.id, track.uri, track.streamInfo) {
+        localStreamInfo = null
+        if (!track.isRemote) localStreamInfo = resolveAudioStreamInfoForTrack(context, track)
+    }
+    val qualityText = if (track.isRemote) {
+        if (playback.trackId == track.id) audioQualityLabel(playback.streamInfo) else audioQualityLabel(null)
     } else {
-        qualityLabel(quality)
+        audioQualityLabel(localStreamInfo)
     }
     val isFavorite = track.id in favorites
 
@@ -619,6 +619,7 @@ fun BlendNowPlayingScreen(
             track = track,
             settings = settings,
             resolvedStream = playback.resolvedStream,
+            streamInfo = playback.streamInfo,
             onDismiss = { audioInfoOpen = false },
             onOpenAnalysis = {
                 audioInfoOpen = false
@@ -2702,18 +2703,6 @@ private fun artistAlbum(track: Track): String {
     val artist = track.artist.ifBlank { "Unknown artist" }
     val album = track.album.takeIf { it.isNotBlank() && !it.equals("Unknown album", ignoreCase = true) }
     return if (album != null) "$artist, $album" else artist
-}
-
-private fun qualityLabel(quality: QualityBadgeContent?): String {
-    if (quality == null) return "High quality"
-    val tag = quality.tag?.takeIf { it.isNotBlank() }
-    val details = quality.details.takeIf { it.isNotBlank() }
-    return when {
-        tag != null && details != null -> "$tag · $details"
-        tag != null -> tag
-        details != null -> details
-        else -> "High quality"
-    }
 }
 
 private fun formatTime(ms: Long): String {

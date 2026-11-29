@@ -108,6 +108,7 @@ fun ArtworkImage(
                 val smaller = ArtworkResolver.smallerVariant(primary)
                 if (smaller != primary) add(smaller)
             }
+            track?.youtubeArtworkUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
             val videoId = track?.remoteId
                 ?: track?.uri?.takeIf { it.startsWith("auralis-yt://") }?.removePrefix("auralis-yt://")
             if (videoId != null) add(fallbackThumbnailUrl(videoId))

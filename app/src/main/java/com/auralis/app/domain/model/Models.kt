@@ -112,6 +112,14 @@ data class Track(
     val artworkUrl: String? = null,
     /** Provider-specific id for streamed songs (the YouTube video id). */
     val remoteId: String? = null,
+    val remoteProvider: String? = null,
+    /** Stream origin/format recorded when this exact item begins playback. */
+    val streamInfo: StreamInfo? = null,
+    /** Optional provider supplied artist photo; YouTube browse art remains the fallback. */
+    val artistArtworkUrl: String? = null,
+    val artistBrowseId: String? = null,
+    /** YouTube thumbnail retained behind provider-supplied cover art. */
+    val youtubeArtworkUrl: String? = null,
 ) {
     val thumbnail: String? get() = artworkUrl
 }

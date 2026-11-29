@@ -780,7 +780,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                                 youtubeResolvingId = youtubeResolvingId,
                                                 onSearchYouTube = viewModel::searchYouTube,
                                                 onPlayYouTube = viewModel::playYouTube,
-                                                youtubeEnabled = settings.youtubeIntegration,
+                                                youtubeEnabled = settings.youtubeIntegration || settings.jioSaavnEnabled,
                                                 recentSearches = searchHistory,
                                                 onSubmitSearch = viewModel::submitSearch,
                                                 onDeleteRecent = viewModel::deleteSearch,
@@ -906,6 +906,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                         onExpand = { if (dockStyle == DockStyle.GLASS) dockScroll.expand() },
                         showSettingsBadge = updateState.available != null,
                         artworkUri = playbackState.artworkUri,
+                        sheet = playerSheet,
                     )
                 }
 

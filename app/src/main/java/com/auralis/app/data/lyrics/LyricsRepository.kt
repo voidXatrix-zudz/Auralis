@@ -22,6 +22,8 @@ import com.auralis.app.data.lyrics.providers.PaxSenixProvider
 import com.auralis.app.data.lyrics.providers.PaxSenixSpotifyProvider
 import com.auralis.app.data.lyrics.providers.UnisonProvider
 import com.auralis.app.data.lyrics.providers.YouTubeCaptionsProvider
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID
+import com.auralis.app.data.provider.jiosaavn.JioSaavnProvider
 import com.auralis.app.data.settings.SettingsRepository
 import com.auralis.app.domain.lyrics.LrcParser
 import com.auralis.app.domain.model.AppSettings
@@ -76,6 +78,7 @@ class LyricsRepository(
     private val providerCacheDao: ProviderCacheDao? = null,
     private val settings: SettingsRepository? = null,
     http: OkHttpClient = OkHttpClient(),
+    private val jioSaavn: JioSaavnProvider? = null,
 ) {
     /** Parsed lyrics kept in memory (current track + prefetched queue neighbours). */
     private val parsedCache = LruCache<String, Lyrics>(24)
@@ -216,7 +219,37 @@ class LyricsRepository(
                 .thenByDescending { providerMap[it]?.priority ?: 100 }
                 .thenByDescending { providerHealth[it]?.successRate ?: 0.5 }
                 .thenBy { providerHealth[it]?.averageLatencyMs ?: Long.MAX_VALUE })
-        return@withContext loadOnlineParallel(track, order, requestedOrder, onUpdate, providerMap, forceProviderFetch, cacheParsedResults)
+        val online = loadOnlineParallel(track, order, requestedOrder, onUpdate, providerMap, forceProviderFetch, cacheParsedResults)
+        if (online != null || "JioSaavn" in skipProviders) return@withContext online
+        val provider = jioSaavn ?: return@withContext null
+        val candidate = if (track.remoteProvider == JIOSAAVN_SOURCE_ID) {
+            track.remoteId?.let(provider::cachedTrack)
+        } else {
+            provider.match(track.title, track.artist, (track.durationMs / 1_000L).toInt())
+        } ?: return@withContext null
+        if (!provider.strictlyMatches(
+                track.title,
+                track.artist,
+                (track.durationMs / 1_000L).toInt(),
+                candidate,
+            )
+        ) return@withContext null
+        val plain = provider.lyrics(candidate)?.let { LyricsPrecision.sanitize(it) }?.takeIf(String::isNotBlank)
+            ?: return@withContext null
+        val result = Lyrics(
+            source = LyricsSource.LRCLIB,
+            raw = plain,
+            synced = null,
+            plain = plain,
+            provider = "JioSaavn",
+            confidence = 1.0,
+            sync = LyricsSync.PLAIN,
+            matchScore = 100,
+        )
+        if (cacheParsedResults) parsedCache.put(track.id, result)
+        if (cacheParsedResults) cache(track, LyricsSource.LRCLIB, plain)
+        onUpdate?.invoke(result)
+        return@withContext result
     }
 
     /**

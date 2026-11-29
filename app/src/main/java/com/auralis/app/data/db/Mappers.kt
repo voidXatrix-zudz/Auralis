@@ -8,6 +8,8 @@ import com.auralis.app.data.youtube.youtubePlaybackUri
 import com.auralis.app.domain.model.MusicSource
 import com.auralis.app.domain.model.SourceKind
 import com.auralis.app.domain.model.Track
+import com.auralis.app.domain.model.StreamInfo
+import com.auralis.app.domain.model.StreamSource
 
 private const val GENRE_SEPARATOR = '\u001F'
 
@@ -148,6 +150,12 @@ fun DownloadEntity.toDomain(): Track = Track(
     isRemote = false,
     artworkUrl = artPath,
     remoteId = videoId,
+    streamInfo = StreamInfo(
+        source = StreamSource.DOWNLOADED,
+        qualityLabel = format,
+        codec = format.uppercase(),
+        container = format.uppercase(),
+    ),
 )
 
 fun Track.toEntity(): TrackEntity = TrackEntity(

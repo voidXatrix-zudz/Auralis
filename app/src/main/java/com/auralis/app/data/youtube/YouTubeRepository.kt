@@ -435,9 +435,8 @@ class YouTubeRepository(
     ): ResolvedStream = resolver.resolveBlocking(videoId, quality, force, bypassCache)
 
     /** Warm a stream URL ahead of playback so the next transition opens instantly from cache. */
-    fun prefetchStream(videoId: String, quality: StreamQuality = StreamQuality.BEST) {
+    fun prefetchStream(videoId: String, quality: StreamQuality = StreamQuality.BEST): kotlinx.coroutines.Job =
         scope.launch { runCatching { resolver.resolve(videoId, quality) } }
-    }
 
     // ---- YouTube Music account / home / likes --------------------------------
 

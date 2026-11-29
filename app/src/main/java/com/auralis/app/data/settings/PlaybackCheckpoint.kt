@@ -5,12 +5,18 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.auralis.app.domain.model.StreamInfo
 import com.auralis.app.data.youtube.YOUTUBE_SOURCE_ID
 import com.auralis.app.data.youtube.YOUTUBE_TRACK_PREFIX
 import com.auralis.app.data.youtube.youtubePlaybackUri
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_PLAYBACK_SCHEME
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX
 import com.auralis.app.domain.model.Track
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+private val checkpointJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 /**
  * Storage keys for the playback checkpoint. Kept in one object so the repository and its unit tests
@@ -38,6 +44,7 @@ object PlaybackSnapshotKeys {
     val contextKind = stringPreferencesKey("context_kind")
     val contextId = stringPreferencesKey("context_id")
     val contextName = stringPreferencesKey("context_name")
+    val streamInfoJson = stringPreferencesKey("track_stream_info")
 }
 
 /**
@@ -66,6 +73,7 @@ data class PlaybackSnapshot(
     val contextKind: String? = null,
     val contextId: String? = null,
     val contextName: String? = null,
+    val streamInfo: StreamInfo? = null,
 )
 
 /** The display data of one queue entry: enough to draw a row and to rebuild a playable [Track]. */
@@ -79,6 +87,8 @@ data class CheckpointTrack(
     val artworkUrl: String? = null,
     val isRemote: Boolean = false,
     val remoteId: String? = null,
+    val remoteProvider: String? = null,
+    val streamInfo: StreamInfo? = null,
 )
 
 @Serializable
@@ -128,6 +138,9 @@ fun playbackSnapshotFrom(prefs: Preferences): PlaybackSnapshot? {
         contextKind = prefs[PlaybackSnapshotKeys.contextKind],
         contextId = prefs[PlaybackSnapshotKeys.contextId],
         contextName = prefs[PlaybackSnapshotKeys.contextName],
+        streamInfo = prefs[PlaybackSnapshotKeys.streamInfoJson]?.let {
+            runCatching { checkpointJson.decodeFromString(StreamInfo.serializer(), it) }.getOrNull()
+        },
     )
 }
 
@@ -140,7 +153,9 @@ fun Track.toCheckpointTrack(): CheckpointTrack = CheckpointTrack(
     durationMs = durationMs,
     artworkUrl = artworkUrl,
     isRemote = isRemote,
-    remoteId = remoteId ?: if (isRemote) id.removePrefix(YOUTUBE_TRACK_PREFIX) else null,
+    remoteId = remoteId ?: if (isRemote) id.removePrefix(if (remoteProvider == JIOSAAVN_SOURCE_ID) JIOSAAVN_TRACK_PREFIX else YOUTUBE_TRACK_PREFIX) else null,
+    remoteProvider = remoteProvider,
+    streamInfo = streamInfo,
 )
 
 /**
@@ -149,18 +164,29 @@ fun Track.toCheckpointTrack(): CheckpointTrack = CheckpointTrack(
  * tags and artwork.
  */
 fun CheckpointTrack.toTrack(): Track {
-    val remoteVideoId = if (isRemote) remoteId ?: id.removePrefix(YOUTUBE_TRACK_PREFIX) else null
-    val trackId = if (isRemote && !id.startsWith(YOUTUBE_TRACK_PREFIX)) "$YOUTUBE_TRACK_PREFIX$remoteVideoId" else id
+    val isJioSaavn = remoteProvider == JIOSAAVN_SOURCE_ID || id.startsWith(JIOSAAVN_TRACK_PREFIX)
+    val remoteVideoId = if (isRemote) remoteId ?: id.removePrefix(if (isJioSaavn) JIOSAAVN_TRACK_PREFIX else YOUTUBE_TRACK_PREFIX) else null
+    val trackId = when {
+        !isRemote || isJioSaavn || id.startsWith(YOUTUBE_TRACK_PREFIX) -> id
+        else -> "$YOUTUBE_TRACK_PREFIX$remoteVideoId"
+    }
     return Track(
         id = trackId,
-        sourceId = if (isRemote) YOUTUBE_SOURCE_ID else "",
-        uri = if (isRemote) remoteVideoId?.let(::youtubePlaybackUri).orEmpty() else "",
+        sourceId = when { !isRemote -> ""; isJioSaavn -> JIOSAAVN_SOURCE_ID; else -> YOUTUBE_SOURCE_ID },
+        uri = if (!isRemote) "" else remoteVideoId?.let { id ->
+            if (isJioSaavn) android.net.Uri.parse("$JIOSAAVN_PLAYBACK_SCHEME://$id").buildUpon()
+                .appendQueryParameter("title", title)
+                .appendQueryParameter("artist", artist)
+                .appendQueryParameter("duration", (durationMs / 1000L).toString())
+                .build().toString()
+            else youtubePlaybackUri(id)
+        }.orEmpty(),
         relativePath = "",
         displayName = title,
         sizeBytes = 0L,
         lastModified = 0L,
-        ext = if (isRemote) "webm" else "",
-        mime = if (isRemote) "audio/webm" else "",
+        ext = if (isRemote && isJioSaavn) "mp4" else if (isRemote) "webm" else "",
+        mime = if (isRemote && isJioSaavn) "audio/mp4" else if (isRemote) "audio/webm" else "",
         title = title,
         artist = artist,
         albumArtist = artist,
@@ -187,5 +213,7 @@ fun CheckpointTrack.toTrack(): Track {
         isRemote = isRemote,
         artworkUrl = artworkUrl,
         remoteId = remoteVideoId,
+        remoteProvider = remoteProvider ?: if (isJioSaavn) JIOSAAVN_SOURCE_ID else if (isRemote) "youtube" else null,
+        streamInfo = streamInfo ?: StreamInfo(source = com.auralis.app.domain.model.StreamSource.UNKNOWN),
     )
 }

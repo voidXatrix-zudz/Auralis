@@ -218,6 +218,31 @@ private fun PlaybackSettingsPage(settings: AppSettings, actions: SettingsActions
                     settings.youtubeJsEnabled,
                 ) { on -> actions.onUpdate { it.copy(youtubeJsEnabled = on) } }
                 SettingsDivider()
+                SettingsSwitchRow(
+                    Icons.Rounded.MusicNote,
+                    "JioSaavn",
+                    "Try JioSaavn audio before YouTube",
+                    settings.jioSaavnEnabled,
+                ) { on -> actions.onUpdate { it.copy(jioSaavnEnabled = on) } }
+                SettingsDivider()
+                var jioOrderOpen by remember { mutableStateOf(false) }
+                SettingsValueRow(
+                    Icons.Rounded.SwapHoriz,
+                    "Provider order",
+                    value = if (settings.jioSaavnFirst) "JioSaavn first" else "YouTube first",
+                    summary = "Choose which audio source is tried first",
+                ) { jioOrderOpen = true }
+                if (jioOrderOpen) {
+                    ChoiceDialog(
+                        title = "Provider order",
+                        helper = null,
+                        options = listOf(true to "JioSaavn first", false to "YouTube first"),
+                        selected = settings.jioSaavnFirst,
+                        onSelect = { first -> actions.onUpdate { it.copy(jioSaavnFirst = first) }; jioOrderOpen = false },
+                        onDismiss = { jioOrderOpen = false },
+                    )
+                }
+                SettingsDivider()
                 var open by remember { mutableStateOf(false) }
                 SettingsValueRow(
                     Icons.Rounded.SwapHoriz,
