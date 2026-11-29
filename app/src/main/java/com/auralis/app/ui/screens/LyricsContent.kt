@@ -157,7 +157,7 @@ internal object LyricsMotion {
 
 /** Dark, transparent-friendly Material scheme used when the lyrics sit on the player's dark mesh. */
 @Composable
-private fun LyricsDarkSurface(accent: Color, content: @Composable () -> Unit) {
+internal fun LyricsDarkSurface(accent: Color, content: @Composable () -> Unit) {
     val scheme = remember(accent) {
         darkColorScheme(
             primary = accent,

@@ -19,6 +19,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -126,6 +127,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -193,14 +195,28 @@ import com.auralis.app.ui.glass.GlassLiquidSheet
 import com.auralis.app.ui.glass.LocalAppBackdrop
 import com.auralis.app.ui.glass.LocalGlassConfig
 import com.auralis.app.ui.glass.OpaqueLayerOnDraw
+import com.auralis.app.ui.glass.rememberReduceMotion
 import com.auralis.app.ui.glass.playerGlass
 import com.auralis.app.ui.theme.AuralisMotion
 import com.auralis.app.ui.theme.LyricsTypography
+import com.auralis.app.ui.nowplaying.AuralisLyricPlayhead
+import com.auralis.app.ui.nowplaying.toNowPlayingLyricsUiState
+import com.auralis.ui.nowplaying.LyricsUiSettings
+import com.auralis.ui.nowplaying.glass.liquidGlass
+import com.auralis.ui.nowplaying.glass.recordLiquidBackdrop
+import com.auralis.ui.nowplaying.glass.rememberLiquidBackdrop
+import com.auralis.ui.nowplaying.lyrics.CurrentLyricStrip
+import com.auralis.ui.nowplaying.lyrics.PlayerLyrics
+import com.auralis.ui.nowplaying.lyrics.rememberLyricClock
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Which middle panel, if any, is expanded. One at a time; all share the same header morph. */
 private enum class NowPlayingPanel { NONE, LYRICS, QUEUE }
+
+private const val LYRICS_CONTROLS_IDLE_MS = 5_000L
+private const val LYRICS_CONTROLS_FADE_MS = 700
 
 /**
  * The blended Now Playing screen: edge-to-edge artwork that melts into a palette-driven mesh, one
@@ -290,6 +306,22 @@ fun BlendNowPlayingScreen(
     val context = LocalContext.current
     val visuals = rememberArtVisuals(track, playback.artworkUri)
     val palette = visuals.palette
+    val adaptedLyrics = remember(lyrics) { lyrics?.toNowPlayingLyricsUiState() }
+    val lyricPlayhead = remember(playback) { AuralisLyricPlayhead(playback) }
+    val lyricClock = rememberLyricClock(track.id, lyricPlayhead, lyricsOffsetMs)
+    val reduceMotion = rememberReduceMotion()
+    val portGlassBackdrop = rememberLiquidBackdrop()
+    var lyricControlsHidden by rememberSaveable { mutableStateOf(false) }
+    var lyricControlsRevealKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(panel, lyricControlsRevealKey) {
+        if (panel != NowPlayingPanel.LYRICS) {
+            lyricControlsHidden = false
+            return@LaunchedEffect
+        }
+        lyricControlsHidden = false
+        delay(LYRICS_CONTROLS_IDLE_MS)
+        lyricControlsHidden = true
+    }
     val bluetoothOutputName = rememberBluetoothAudioOutputName()
     val deviceName = remember(context) { deviceDisplayName(context) }
     val duration = playback.durationMs.takeIf { it > 0 } ?: track.durationMs
@@ -343,7 +375,14 @@ fun BlendNowPlayingScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (playerBackdrop != null) Modifier.layerBackdrop(playerBackdrop) else Modifier),
+                        .then(if (playerBackdrop != null) Modifier.layerBackdrop(playerBackdrop) else Modifier)
+                        .then(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.recordLiquidBackdrop(portGlassBackdrop)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     if (settings.playerBackground != PlayerBackground.NONE) {
                         PlayerBackgroundImage(settings.playerBackground)
@@ -394,33 +433,58 @@ fun BlendNowPlayingScreen(
                                 when (expanded) {
                                 NowPlayingPanel.LYRICS -> Column(Modifier.fillMaxSize()) {
                                     Spacer(Modifier.height(headerHeight))
-                                    LyricsContent(
-                                        lyrics = lyrics,
-                                        loading = lyricsLoading,
-                                        playing = playback.playing,
-                                        positionMs = playback.positionMs,
-                                        durationMs = duration,
-                                        lyricsOffsetMs = lyricsOffsetMs,
-                                        autoScroll = lyricsAutoScroll,
-                                        lyricSizeSp = lyricSizeSp,
-                                        accent = palette.vibrant,
-                                        onSeek = onSeek,
-                                        onTryAnotherSource = { onTryAnotherLyricsSource(track) },
-                                        onRetry = { onRetryLyrics(track) },
-                                        onPaste = { lyricsPasteOpen = true },
-                                        onImport = {
-                                            lyricImporter.launch(
-                                                arrayOf("text/plain", "application/octet-stream", "application/x-subrip", "*/*"),
+                                    val lyricsViewport = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)
+                                    if (
+                                        !lyricsLoading && adaptedLyrics?.isSynced == true &&
+                                        adaptedLyrics.lines.any { !it.isGap }
+                                    ) {
+                                        LyricsDarkSurface(palette.vibrant) {
+                                            PlayerLyrics(
+                                                lines = adaptedLyrics.lines,
+                                                playhead = lyricPlayhead,
+                                                trackKey = track.id,
+                                                settings = LyricsUiSettings(
+                                                    offsetMs = lyricsOffsetMs,
+                                                    reduceAnimation = reduceMotion,
+                                                ),
+                                                modifier = lyricsViewport,
+                                                clockPosition = lyricClock,
+                                                controlsHidden = lyricControlsHidden,
+                                                onRevealControls = { lyricControlsRevealKey++ },
+                                                onSeek = { position ->
+                                                    onSeek((position - lyricsOffsetMs).coerceAtLeast(0L))
+                                                },
                                             )
-                                        },
-                                        modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp),
-                                        anchorFraction = 0.27f,
-                                        topPaddingFraction = 0.25f,
-                                        bottomPaddingFraction = 0.65f,
-                                        onDark = true,
-                                        edgeFade = 40.dp,
-                                        reanchorKey = morph > 0.98f,
-                                    )
+                                        }
+                                    } else {
+                                        LyricsContent(
+                                            lyrics = lyrics,
+                                            loading = lyricsLoading,
+                                            playing = playback.playing,
+                                            positionMs = playback.positionMs,
+                                            durationMs = duration,
+                                            lyricsOffsetMs = lyricsOffsetMs,
+                                            autoScroll = lyricsAutoScroll,
+                                            lyricSizeSp = lyricSizeSp,
+                                            accent = palette.vibrant,
+                                            onSeek = onSeek,
+                                            onTryAnotherSource = { onTryAnotherLyricsSource(track) },
+                                            onRetry = { onRetryLyrics(track) },
+                                            onPaste = { lyricsPasteOpen = true },
+                                            onImport = {
+                                                lyricImporter.launch(
+                                                    arrayOf("text/plain", "application/octet-stream", "application/x-subrip", "*/*"),
+                                                )
+                                            },
+                                            modifier = lyricsViewport,
+                                            anchorFraction = 0.27f,
+                                            topPaddingFraction = 0.25f,
+                                            bottomPaddingFraction = 0.65f,
+                                            onDark = true,
+                                            edgeFade = 40.dp,
+                                            reanchorKey = morph > 0.98f,
+                                        )
+                                    }
                                 }
                                 NowPlayingPanel.QUEUE -> Column(Modifier.fillMaxSize()) {
                                     Spacer(Modifier.height(headerHeight))
@@ -485,54 +549,85 @@ fun BlendNowPlayingScreen(
                                             onOpenFullLyrics = { lyricsOpen = true },
                                         )
                                         Spacer(Modifier.height(if (compact) 9.dp else 12.dp))
-                                        LyricsPreviewRow(
-                                            lyrics = lyrics,
-                                            lyricsLoading = lyricsLoading,
-                                            positionMs = playback.positionMs,
-                                            lyricsOffsetMs = lyricsOffsetMs,
-                                            onClick = { panel = NowPlayingPanel.LYRICS },
-                                        )
+                                        if (
+                                            !lyricsLoading && adaptedLyrics?.isSynced == true &&
+                                            adaptedLyrics.lines.any { !it.isGap }
+                                        ) {
+                                            LyricsDarkSurface(palette.vibrant) {
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .liquidGlass(portGlassBackdrop, RoundedCornerShape(26.dp))
+                                                        .clickable(role = Role.Button) {
+                                                            panel = NowPlayingPanel.LYRICS
+                                                        },
+                                                ) {
+                                                    CurrentLyricStrip(
+                                                        lines = adaptedLyrics.lines,
+                                                        positionMs = playback.positionMs + lyricsOffsetMs,
+                                                        reducedMotion = reduceMotion,
+                                                        positionState = lyricClock,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        onOpenLyrics = { panel = NowPlayingPanel.LYRICS },
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            LyricsPreviewRow(
+                                                lyrics = lyrics,
+                                                lyricsLoading = lyricsLoading,
+                                                positionMs = playback.positionMs,
+                                                lyricsOffsetMs = lyricsOffsetMs,
+                                                onClick = { panel = NowPlayingPanel.LYRICS },
+                                            )
+                                        }
                                         }
                                     }
                                 }
                                 }
                             }
                         }
-                        BlendControls(
-                            positionMs = playback.positionMs,
-                            durationMs = duration,
-                            qualityText = qualityText,
-                            onQualityClick = { audioOutputOpen = false; audioInfoOpen = true },
-                            onSeek = onSeek,
-                            playing = playback.playing,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onNext = onNext,
-                            // Slightly larger transport controls only in the plain album-art view; Lyrics
-                            // and Queue panels keep the original dimensions.
-                            enlargedControls = panel == NowPlayingPanel.NONE,
-                            playbackError = playback.error,
-                            bluetoothOutputName = bluetoothOutputName,
-                            deviceName = deviceName,
-                            lyricsActive = panel == NowPlayingPanel.LYRICS,
-                            lyricsLabel = if (panel == NowPlayingPanel.LYRICS) lyricsByLabel(lyrics) else null,
-                            onLyricsLabelClick = { lyricsProviderPickerOpen = true },
-                            onLyricsToggle = {
-                                panel = if (panel == NowPlayingPanel.LYRICS) NowPlayingPanel.NONE else NowPlayingPanel.LYRICS
-                            },
-                            queueActive = panel == NowPlayingPanel.QUEUE,
-                            onQueueToggle = {
-                                panel = if (panel == NowPlayingPanel.QUEUE) NowPlayingPanel.NONE else NowPlayingPanel.QUEUE
-                            },
-                            shuffleActive = playback.shuffle,
-                            repeatMode = playback.repeat,
-                            onShuffle = onShuffle,
-                            onRepeat = onRepeat,
-                            onOutput = { audioInfoOpen = false; audioOutputOpen = true },
-                            onOutputLabelClick = { audioInfoOpen = false; audioOutputOpen = true },
-                            compact = compact,
-                            collapsedGaps = 1f - morph,
-                        )
+                        AnimatedVisibility(
+                            visible = panel != NowPlayingPanel.LYRICS || !lyricControlsHidden,
+                            enter = fadeIn(tween(LYRICS_CONTROLS_FADE_MS)),
+                            exit = fadeOut(tween(LYRICS_CONTROLS_FADE_MS)),
+                        ) {
+                            BlendControls(
+                                positionMs = playback.positionMs,
+                                durationMs = duration,
+                                qualityText = qualityText,
+                                onQualityClick = { audioOutputOpen = false; audioInfoOpen = true },
+                                onSeek = onSeek,
+                                playing = playback.playing,
+                                onPrevious = onPrevious,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                // Slightly larger transport controls only in the plain album-art view; Lyrics
+                                // and Queue panels keep the original dimensions.
+                                enlargedControls = panel == NowPlayingPanel.NONE,
+                                playbackError = playback.error,
+                                bluetoothOutputName = bluetoothOutputName,
+                                deviceName = deviceName,
+                                lyricsActive = panel == NowPlayingPanel.LYRICS,
+                                lyricsLabel = if (panel == NowPlayingPanel.LYRICS) lyricsByLabel(lyrics) else null,
+                                onLyricsLabelClick = { lyricsProviderPickerOpen = true },
+                                onLyricsToggle = {
+                                    panel = if (panel == NowPlayingPanel.LYRICS) NowPlayingPanel.NONE else NowPlayingPanel.LYRICS
+                                },
+                                queueActive = panel == NowPlayingPanel.QUEUE,
+                                onQueueToggle = {
+                                    panel = if (panel == NowPlayingPanel.QUEUE) NowPlayingPanel.NONE else NowPlayingPanel.QUEUE
+                                },
+                                shuffleActive = playback.shuffle,
+                                repeatMode = playback.repeat,
+                                onShuffle = onShuffle,
+                                onRepeat = onRepeat,
+                                onOutput = { audioInfoOpen = false; audioOutputOpen = true },
+                                onOutputLabelClick = { audioInfoOpen = false; audioOutputOpen = true },
+                                compact = compact,
+                                collapsedGaps = 1f - morph,
+                            )
+                        }
                     }
 
                     // The artwork itself, drawn above the layout so it can never be clipped away while

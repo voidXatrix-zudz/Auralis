@@ -47,6 +47,7 @@ class PlaybackController(private val context: Context) {
     private var ticker: Job? = null
     private var sleepTimerJob: Job? = null
     private var sleepTimerDeadlineMs = 0L
+    private var seekGeneration = 0L
 
     /** A queue handed over before the service controller connected, with its context and roles. */
     private data class PendingQueue(
@@ -111,6 +112,14 @@ class PlaybackController(private val context: Context) {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = publish()
         override fun onRepeatModeChanged(repeatMode: Int) = publish()
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = publish()
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) seekGeneration++
+            publish()
+        }
         override fun onEvents(player: Player, events: Player.Events) = publish()
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Playback failed", error)
@@ -581,7 +590,17 @@ class PlaybackController(private val context: Context) {
     }
 
     private fun publish(preserveError: Boolean = false) {
-        val p = player ?: run { _state.value = _state.value.copy(connected = false, playing = false, positionMs = 0, durationMs = 0); return }
+        val p = player ?: run {
+            _state.value = _state.value.copy(
+                connected = false,
+                playing = false,
+                positionMs = 0,
+                durationMs = 0,
+                sampledAtNanos = System.nanoTime(),
+                seeks = seekGeneration,
+            )
+            return
+        }
         val contextIds = mutableListOf<String>()
         val autoplayIds = mutableListOf<String>()
         for (index in 0 until p.mediaItemCount) {
@@ -615,6 +634,8 @@ class PlaybackController(private val context: Context) {
             shuffle = p.shuffleModeEnabled,
             repeat = p.repeatMode,
             positionMs = p.currentPosition.coerceAtLeast(0),
+            sampledAtNanos = System.nanoTime(),
+            seeks = seekGeneration,
             durationMs = p.duration.takeIf { it >= 0 } ?: 0,
             queueIds = timelineIds,
             upNextIds = nextIds,
@@ -638,6 +659,8 @@ class PlaybackController(private val context: Context) {
             playing = p.isPlaying,
             isBuffering = p.playbackState == Player.STATE_BUFFERING,
             positionMs = p.currentPosition.coerceAtLeast(0),
+            sampledAtNanos = System.nanoTime(),
+            seeks = seekGeneration,
             durationMs = p.duration.takeIf { it >= 0 } ?: 0,
             streamInfo = _state.value.streamInfo,
         )
@@ -653,6 +676,10 @@ class PlaybackController(private val context: Context) {
         val shuffle: Boolean = false,
         val repeat: Int = Player.REPEAT_MODE_OFF,
         val positionMs: Long = 0,
+        /** Monotonic sample time paired with [positionMs] for smooth lyric playback. */
+        val sampledAtNanos: Long = 0L,
+        /** Explicit seek generation consumed by the synced-lyrics clock. */
+        val seeks: Long = 0L,
         val durationMs: Long = 0,
         val queueIds: List<String> = emptyList(),
         val upNextIds: List<String> = emptyList(),
