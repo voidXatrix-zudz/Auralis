@@ -60,6 +60,8 @@ data class LyricLine(
     val background: LyricLine? = null,
     val alignment: LyricAlignment = LyricAlignment.Start,
     val timingSource: LyricLine? = null,
+    val translation: String? = null,
+    val romanization: String? = null,
 ) {
     val isGap: Boolean get() = text.isEmpty()
     val isWordSynced: Boolean get() = words.isNotEmpty()
