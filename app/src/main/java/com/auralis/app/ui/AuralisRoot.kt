@@ -254,6 +254,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
     val liveSyncUi by viewModel.liveSyncUi.collectAsStateWithLifecycle()
     val playbackReporting by viewModel.playbackReporting.collectAsStateWithLifecycle()
     val youtubePlaylists by viewModel.youtubePlaylists.collectAsStateWithLifecycle()
+    val youtubeFollowedArtists by viewModel.youtubeFollowedArtists.collectAsStateWithLifecycle()
     val youtubeLibraryError by viewModel.youtubeLibraryError.collectAsStateWithLifecycle()
     val youtubeLibraryLoading by viewModel.youtubeLibraryLoading.collectAsStateWithLifecycle()
     val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
@@ -576,21 +577,20 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                 label = "appBackground",
                             ) { background -> PlayerBackgroundImage(background) }
                         }
+                        // Home and the Glass Library own their top bar and draw edge-to-edge behind
+                        // the status bar; every other tab keeps the shared inset.
+                        val ownsTopEdge = nav.top == null &&
+                            (nav.tab == Tab.HOME || (nav.tab == Tab.LIBRARY && settings.themeStyle == ThemeStyle.GLASSMORPHIC))
                         Column(
                             Modifier
                                 .fillMaxSize()
-                                // Home owns its own non-pinned top bar and draws edge-to-edge behind
-                                // the status bar; every other tab keeps the shared inset.
-                                .then(
-                                    if (nav.top == null && nav.tab == Tab.HOME) Modifier
-                                    else Modifier.statusBarsPadding(),
-                                )
+                                .then(if (ownsTopEdge) Modifier else Modifier.statusBarsPadding())
                                 .navigationBarsPadding(),
                         ) {
                             // The Settings hub and every Settings sub-page own their own title row
                             // with a back chevron, so the shared TopBar must not draw a second one.
                             val ownsHeader = nav.top?.isSettingsDestination == true || nav.top == Destination.History
-                            if (!ownsHeader && !(nav.top == null && nav.tab == Tab.HOME)) {
+                            if (!ownsHeader && !ownsTopEdge) {
                                 TopBar(
                                     // The back affordance follows the requested destination; the
                                     // old screen is only a short crossfade behind the incoming one.
@@ -804,6 +804,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                                 youtubeEnabled = settings.youtubeIntegration,
                                                 youtubeLiked = youtubeLikedTracks,
                                                 youtubePlaylists = youtubePlaylists,
+                                                followedArtists = if (youtubeAuth?.signedIn == true) youtubeFollowedArtists else emptyList(),
                                                 onPlayYouTubeTrack = viewModel::playYouTubeTrack,
                                                 onOpenYouTubePlaylist = viewModel::openYouTubePlaylist,
                                                 onPlayYouTubePlaylist = viewModel::playYouTubePlaylistCard,

@@ -206,7 +206,6 @@ fun LibraryScreen(
     spotifyImports: List<SpotifyImportEntity> = emptyList(),
     onOpenImport: (Long) -> Unit = {},
     onAutoFixTags: () -> Unit = {},
-    // library redesign inputs and callbacks.
     playlistEntries: List<PlaylistEntryEntity> = emptyList(),
     playlistYtEntries: List<PlaylistYtEntryEntity> = emptyList(),
     profileImageUrl: String? = null,
@@ -240,6 +239,7 @@ fun LibraryScreen(
     onPlayLiked: (Track) -> Unit = onPlay,
     onPlayLocal: (Track) -> Unit = onPlay,
     onPlayDownloaded: (Track) -> Unit = onPlay,
+    followedArtists: List<com.auralis.app.ui.glass.LibraryArtist> = emptyList(),
 ) {
     if (LocalThemeStyle.current == ThemeStyle.GLASSMORPHIC) {
         GlassLibraryScreen(
@@ -260,6 +260,7 @@ fun LibraryScreen(
             onPlayLiked = onPlayLiked,
             onPlayLocal = onPlayLocal,
             onPlayDownloaded = onPlayDownloaded,
+            followedArtists = followedArtists,
         )
         return
     }

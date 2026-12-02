@@ -489,6 +489,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val _youtubePlaylists = MutableStateFlow<List<com.auralis.app.data.youtube.YtPlaylist>>(emptyList())
     val youtubePlaylists = _youtubePlaylists.asStateFlow()
+    private val _youtubeFollowedArtists = MutableStateFlow<List<com.auralis.app.ui.glass.LibraryArtist>>(emptyList())
+    val youtubeFollowedArtists = _youtubeFollowedArtists.asStateFlow()
     /** Live-sync engine snapshot: drives the Liked Songs indicator and the Settings status row. */
     val liveSyncUi: StateFlow<com.auralis.app.data.youtube.LiveSyncUiState> = container.liveSync.ui
     /** The currently open YouTube playlist/album detail page. */
@@ -1427,6 +1429,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }
         val generation = ++youtubeSyncGeneration
         youtubeSyncJob = viewModelScope.launch {
+            _youtubeFollowedArtists.value = emptyList()
             // Paint the last known playlists from Room before any network work starts, so a
             // reopened app shows the library immediately instead of an empty screen.
             hydrateCachedPlaylists()
@@ -1476,6 +1479,21 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                         // Keep whatever was already shown; the row explains why it may be stale.
                         _youtubeLibraryError.value = "Couldn't refresh playlists"
                     }
+                }
+                val followedArtists = try {
+                    container.youtube.likedArtists()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    AppLog.w("YouTube", "Followed artists refresh failed", error)
+                    emptyList()
+                }
+                _youtubeFollowedArtists.value = followedArtists.map { artist ->
+                    com.auralis.app.ui.glass.LibraryArtist(
+                        name = artist.name,
+                        browseId = artist.browseId,
+                        imageUrl = artist.thumbnailUrl,
+                    )
                 }
                 if (!youTubeSignedIn()) return@launch
                 // 3) Liked songs, quietly (no "Synced N liked songs" toast on every launch).
