@@ -108,6 +108,11 @@ Honourable mention: **Room schema/migrations v11** — every entity/DAO change n
 - Await the owner's on-device result for the Now Playing glass controls. If asked to adjust: re-read this brief + `PlayerGlass.kt`/`AuralisGlass.kt`/the portrait branch of `NowPlayingBlend.kt`, then make the smallest clean change. Do not touch landscape/`GlassNowPlaying`, the dock, `GlassTokens`, `AuralisRoot`, the vendored backdrop, or the player sheets/dialogs.
 - Await on-device review of Settings liquid glass on Android 13+, API 31/32 and Normal/older-device fallback. Do not build or use adb unless explicitly asked.
 
+### Recents play
+
+- DONE: Stored playable YouTube and local track identifiers with metadata in `auralis_search_recents`; recent song rows play through existing callbacks without searching, while legacy entries fall back to search.
+- NEXT: Owner builds and verifies persistence, playback, legacy fallback, same-title songs and local picks. No build or device checks were run per request.
+
 ## OPEN QUESTIONS
 
 - Should `docs/AGENT_BRIEF.md` be committed, or kept local/untracked?
