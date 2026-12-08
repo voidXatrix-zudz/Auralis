@@ -147,7 +147,9 @@ class UpdateManager(
     }
 
     private suspend fun autoCheck() {
-        val last = runCatching { settings.settings.first().lastUpdateCheckAt }.getOrDefault(0L)
+        val current = runCatching { settings.settings.first() }.getOrNull()
+        if (current?.checkUpdatesAtLaunch == false) return
+        val last = current?.lastUpdateCheckAt ?: 0L
         if (System.currentTimeMillis() - last < UpdateConfig.CHECK_INTERVAL_MS) return
         runCheck(manual = false)
     }

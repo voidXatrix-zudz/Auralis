@@ -92,6 +92,7 @@ private object Keys {
     val includeSubfolders = booleanPreferencesKey("include_subfolders")
     val playerBackground = stringPreferencesKey("player_background")
     val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
+    val checkUpdatesAtLaunch = booleanPreferencesKey("check_updates_at_launch")
     val skippedUpdateTag = stringPreferencesKey("skipped_update_tag")
     val youtubeIntegration = booleanPreferencesKey("youtube_integration")
     val youtubePersonalizedHome = booleanPreferencesKey("youtube_personalized_home")
@@ -108,6 +109,7 @@ private object Keys {
     /** One-time reset of the lyrics provider order + enabled set to the current defaults. */
     val lyricsProviderDefaultsV2 = booleanPreferencesKey("lyrics_provider_defaults_v2")
     val metadataProvidersEnabled = stringPreferencesKey("metadata_providers_enabled")
+    val metadataProviderOrder = stringPreferencesKey("metadata_provider_order")
     val preferSyncedLyrics = booleanPreferencesKey("prefer_synced_lyrics")
     val overwriteExistingTags = booleanPreferencesKey("overwrite_existing_tags")
     val fetchArtistPhotos = booleanPreferencesKey("fetch_artist_photos")
@@ -298,6 +300,7 @@ class SettingsRepository(private val context: Context) {
             includeSubfolders = this[Keys.includeSubfolders] ?: d.includeSubfolders,
             playerBackground = enumOr(this[Keys.playerBackground], d.playerBackground),
             lastUpdateCheckAt = (this[Keys.lastUpdateCheckAt] ?: d.lastUpdateCheckAt).coerceAtLeast(0L),
+            checkUpdatesAtLaunch = this[Keys.checkUpdatesAtLaunch] ?: d.checkUpdatesAtLaunch,
             skippedUpdateTag = this[Keys.skippedUpdateTag] ?: d.skippedUpdateTag,
             youtubeIntegration = this[Keys.youtubeIntegration] ?: d.youtubeIntegration,
             personalizedHome = this[Keys.youtubePersonalizedHome] ?: d.personalizedHome,
@@ -321,6 +324,10 @@ class SettingsRepository(private val context: Context) {
                 d.lyricsProvidersEnabled
             },
             metadataProvidersEnabled = decodeSet(this[Keys.metadataProvidersEnabled], d.metadataProvidersEnabled),
+            metadataProviderOrder = decodeList(this[Keys.metadataProviderOrder], d.metadataProviderOrder).let { saved ->
+                saved.filter { it in AppSettings.DEFAULT_METADATA_PROVIDER_ORDER } +
+                    AppSettings.DEFAULT_METADATA_PROVIDER_ORDER.filter { it !in saved }
+            },
             preferSyncedLyrics = this[Keys.preferSyncedLyrics] ?: d.preferSyncedLyrics,
             betterLyricsApiKey = decrypt(this[Keys.betterLyricsApiKey]),
             musixmatchToken = decrypt(this[Keys.musixmatchToken]),
@@ -385,6 +392,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.includeSubfolders] = s.includeSubfolders
         this[Keys.playerBackground] = s.playerBackground.name
         this[Keys.lastUpdateCheckAt] = s.lastUpdateCheckAt
+        this[Keys.checkUpdatesAtLaunch] = s.checkUpdatesAtLaunch
         this[Keys.skippedUpdateTag] = s.skippedUpdateTag
         this[Keys.youtubeIntegration] = s.youtubeIntegration
         this[Keys.youtubePersonalizedHome] = s.personalizedHome
@@ -398,6 +406,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.lyricsProviderOrder] = s.lyricsProviderOrder.joinToString(",")
         this[Keys.lyricsProvidersEnabled] = s.lyricsProvidersEnabled.joinToString(",")
         this[Keys.metadataProvidersEnabled] = s.metadataProvidersEnabled.joinToString(",")
+        this[Keys.metadataProviderOrder] = s.metadataProviderOrder.joinToString(",")
         this[Keys.preferSyncedLyrics] = s.preferSyncedLyrics
         this[Keys.betterLyricsApiKey] = encrypt(s.betterLyricsApiKey)
         this[Keys.musixmatchToken] = encrypt(s.musixmatchToken)

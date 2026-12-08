@@ -1,11 +1,15 @@
 package com.auralis.app.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -176,6 +183,7 @@ fun SettingsRow(
     modifier: Modifier = Modifier,
     summary: String? = null,
     onClick: (() -> Unit)? = null,
+    emphasis: Boolean = false,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
@@ -187,9 +195,19 @@ fun SettingsRow(
     ) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                title,
+                style = if (emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             if (!summary.isNullOrBlank()) {
-                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (emphasis) 2 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (trailing != null) {
@@ -224,9 +242,10 @@ fun SettingsValueRow(
     title: String,
     value: String,
     summary: String? = null,
+    emphasis: Boolean = false,
     onClick: () -> Unit,
 ) {
-    SettingsRow(icon, title, summary = summary, onClick = onClick) {
+    SettingsRow(icon, title, summary = summary, onClick = onClick, emphasis = emphasis) {
         Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.size(6.dp))
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -320,6 +339,8 @@ internal fun SettingsPage(
      * layout where the title itself scrolls with the list.
      */
     pinnedHeader: (@Composable () -> Unit)? = null,
+    /** Back circle on top, big title under it that collapses into a glass bar (Sources, App). */
+    largeTitle: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val isGlass = glass()
@@ -343,7 +364,17 @@ internal fun SettingsPage(
         }
     }
     Box(modifier.fillMaxSize()) {
-        if (pinnedHeader == null) {
+        if (pinnedHeader == null && largeTitle) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + 56.dp + 4.dp, bottom = 24.dp + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item { SettingsLargeTitle(title) }
+                content()
+            }
+            SettingsTopBar(title, collapsed, onBack, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        } else if (pinnedHeader == null) {
             LazyColumn(
                 state = listState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -381,9 +412,100 @@ internal fun SettingsPage(
     }
 }
 
+@Composable
+internal fun SettingsLargeTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.displaySmall,
+        fontWeight = FontWeight.Bold,
+        color = if (glass()) GlassTokens.Silver else MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
+    )
+}
+
+/** Same circle material as [SettingsBackButton], for the search action on the right. */
+@Composable
+internal fun SettingsCircleButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    if (glass()) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .playerGlass(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+        }
+    } else {
+        IconButton(onClick = onClick) { Icon(icon, description) }
+    }
+}
+
+/**
+ * Fixed top row: back circle on the left, optional search circle on the right. Once the large
+ * title has scrolled away a rounded bar fades in behind the row and the title sits centred in it.
+ */
+@Composable
+internal fun SettingsTopBar(
+    title: String,
+    collapsed: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    onSearch: (() -> Unit)? = null,
+) {
+    val barShape = RoundedCornerShape(28.dp)
+    Box(modifier.fillMaxWidth().height(56.dp)) {
+        AnimatedVisibility(
+            visible = collapsed,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.matchParentSize(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (glass()) Modifier.playerGlass(barShape)
+                        else Modifier.background(MaterialTheme.colorScheme.surface, barShape),
+                    ),
+            )
+        }
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            SettingsBackButton(onBack)
+            Spacer(Modifier.weight(1f))
+            if (onSearch != null) SettingsCircleButton(Icons.Rounded.Search, "Search settings", onSearch)
+        }
+        AnimatedVisibility(
+            visible = collapsed,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (glass()) GlassTokens.Silver else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 // Hub (main Settings page).
 
-private data class SettingsCategory(val label: String, val summary: String, val icon: ImageVector, val destination: Destination, val group: Int)
+private data class SettingsCategory(
+    val label: String,
+    val summary: String,
+    val icon: ImageVector,
+    val destination: Destination,
+    val group: Int,
+    /** Short value shown before the chevron, e.g. "Off". */
+    val value: String? = null,
+)
 
 @Composable
 fun SettingsHubScreen(
@@ -437,14 +559,33 @@ private fun SettingsHubContent(
 ) {
     val isGlass = glass()
     var query by remember { mutableStateOf("") }
-    var normalSearchOpen by remember { mutableStateOf(false) }
-    val categories = remember(isGlass) {
+    var searchOpen by remember { mutableStateOf(false) }
+    val audioChain = when {
+        !settings.jioSaavnEnabled -> "YouTube Music"
+        settings.jioSaavnFirst -> "JioSaavn \u203A YouTube Music"
+        else -> "YouTube Music \u203A JioSaavn"
+    }
+    val accountsSummary = when {
+        !actions.youtubeSignedIn -> "YouTube Music \u00B7 not connected"
+        actions.youtubeName.isBlank() -> "YouTube Music \u00B7 connected"
+        else -> "YouTube Music \u00B7 ${actions.youtubeName}"
+    }
+    val categories = remember(isGlass, audioChain, accountsSummary, settings.crossfadeSeconds) {
         listOf(
-            SettingsCategory("History", "Songs you played", Icons.Rounded.History, Destination.History, 1),
-            SettingsCategory("Playback & Quality", "Streaming quality, data saver, gestures", Icons.Rounded.PlayArrow, Destination.SettingsPlayback, 1),
-            SettingsCategory("Metadata & Lyrics", "Providers, tag fixes, lyrics display", Icons.Rounded.Lyrics, Destination.SettingsMetadataLyrics, 1),
-            SettingsCategory("Downloads", "Location, quality and lyrics", Icons.Rounded.Download, Destination.SettingsDownloads, 1),
-            SettingsCategory("YouTube Music", "Account and sync", Icons.Rounded.MusicNote, Destination.SettingsYouTubeMusic, 2),
+            SettingsCategory("Accounts", accountsSummary, Icons.Rounded.Person, Destination.SettingsYouTubeMusic, 1),
+            SettingsCategory("Sources", audioChain, Icons.Rounded.Extension, Destination.SettingsSources, 1),
+            SettingsCategory("Playback", "Streaming quality, data saver, gestures", Icons.Rounded.PlayArrow, Destination.SettingsPlayback, 2),
+            SettingsCategory(
+                "Transitions",
+                "",
+                Icons.Rounded.Equalizer,
+                Destination.SettingsPlayback,
+                2,
+                value = if (settings.crossfadeSeconds == 0) "Off" else "${settings.crossfadeSeconds}s",
+            ),
+            SettingsCategory("Downloads", "Location, quality and lyrics", Icons.Rounded.Download, Destination.SettingsDownloads, 2),
+            SettingsCategory("Lyrics", "Providers, tag fixes, lyrics display", Icons.Rounded.Lyrics, Destination.SettingsMetadataLyrics, 2),
+            SettingsCategory("History", "Songs you played", Icons.Rounded.History, Destination.History, 2),
             // Glass has no accent or light/dark choice, so its searchable summary must not advertise
             // either; typing "accent" or "mode" then finds nothing while Glass is selected.
             SettingsCategory(
@@ -452,12 +593,12 @@ private fun SettingsHubContent(
                 if (isGlass) "Theme and player background" else "Theme, accent and playback background",
                 Icons.Rounded.Palette,
                 Destination.SettingsAppearance,
-                2,
+                3,
             ),
-            SettingsCategory("Performance", "Visual effects and battery", Icons.Rounded.Speed, Destination.SettingsPerformance, 2),
-            SettingsCategory("Storage", "Cache, downloads and library folders", Icons.Rounded.Storage, Destination.SettingsStorage, 2),
+            SettingsCategory("Performance", "Visual effects and battery", Icons.Rounded.Speed, Destination.SettingsPerformance, 3),
+            SettingsCategory("Storage", "Cache, downloads and library folders", Icons.Rounded.Storage, Destination.SettingsStorage, 3),
             SettingsCategory("Backup", "Export and restore your library", Icons.Rounded.Backup, Destination.Backup, 3),
-            SettingsCategory("About", "Version, updates and diagnostics", Icons.Rounded.Info, Destination.SettingsAbout, 3),
+            SettingsCategory("App", "Version, updates and diagnostics", Icons.Rounded.Info, Destination.SettingsAbout, 3),
         )
     }
     val filtered = remember(query, categories) {
@@ -473,122 +614,129 @@ private fun SettingsHubContent(
     }
     val bottomInset = if (isGlass) LocalDockBottomInset.current else 0.dp
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + bottomInset,
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                SettingsBackButton(onBack)
-                Text(
-                    "Settings",
-                    style = if (collapsed) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isGlass) GlassTokens.Silver else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f).padding(start = 12.dp),
-                )
-                if (!isGlass) {
-                    IconButton(onClick = {
-                        normalSearchOpen = !normalSearchOpen
-                        if (!normalSearchOpen) query = ""
-                    }) {
-                        Icon(Icons.Rounded.Search, "Search settings")
-                    }
-                }
-            }
-        }
-        // Search: the glass theme keeps its pill; Normal shows a field only after the search icon.
-        if (isGlass) {
-            item {
-                GlassSearchField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = "Search settings",
-                    leading = { Icon(Icons.Rounded.Search, null) },
-                    modifier = Modifier.fillMaxWidth(),
-                    liquid = true,
-                )
-            }
-        } else if (normalSearchOpen) {
-            item {
-                androidx.compose.material3.OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search settings") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        // Account area.
-        item {
-            if (isGlass) {
-                GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusCard)) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AccountAvatar(
-                            imageUrl = if (clerkSignedIn) accountImageUrl else null,
-                            contentDescription = if (clerkSignedIn) clerkName.ifBlank { "Account" } else null,
-                            iconTint = GlassTokens.Silver,
-                            modifier = Modifier.size(56.dp).clip(CircleShape)
-                                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(GlassTokens.Violet.copy(alpha = 0.6f), GlassTokens.Ice.copy(alpha = 0.42f))))
-                                .border(1.dp, GlassTokens.BorderBrush, CircleShape),
-                        )
-                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                            if (clerkSignedIn) {
-                                Text(clerkName.ifBlank { "Signed in" }, style = MaterialTheme.typography.titleMedium)
-                                Text(clerkEmail.ifBlank { "Signed in to AURALIS" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else {
-                                Text("Local listener", style = MaterialTheme.typography.titleMedium)
-                                Text("Offline library · ${sources.size} folder${if (sources.size == 1) "" else "s"} linked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        if (clerkSignedIn) TextButton(onClick = onClerkSignOut) { Text("Sign out") }
-                    }
-                }
-            } else {
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AccountAvatar(
-                            imageUrl = if (clerkSignedIn) accountImageUrl else null,
-                            contentDescription = if (clerkSignedIn) clerkName.ifBlank { "Account" } else null,
-                            iconTint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                        )
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(
-                                if (clerkSignedIn) clerkName.ifBlank { "Signed in" } else "Local listener",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            if (clerkSignedIn && clerkEmail.isNotBlank()) {
-                                Text(clerkEmail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            } else if (!clerkSignedIn) {
-                                Text("Offline library", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        if (clerkSignedIn) TextButton(onClick = onClerkSignOut) { Text("Sign out") }
-                    }
-                }
-            }
-        }
-
-        item { SettingsSectionLabel("Settings") }
-        (1..3).forEach { group ->
-            val groupItems = filtered.filter { it.group == group }
-            if (groupItems.isNotEmpty()) {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = 8.dp + 56.dp + 4.dp, bottom = 24.dp + bottomInset,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { SettingsLargeTitle("Settings") }
+            if (searchOpen) {
                 item {
-                    SettingsGroupCard {
-                        groupItems.forEachIndexed { index, category ->
-                            if (index > 0) SettingsDivider()
-                            SettingsRow(category.icon, category.label, summary = category.summary, onClick = { onNavigate(category.destination) })
+                    if (isGlass) {
+                        GlassSearchField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = "Search settings",
+                            leading = { Icon(Icons.Rounded.Search, null) },
+                            modifier = Modifier.fillMaxWidth(),
+                            liquid = true,
+                        )
+                    } else {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            label = { Text("Search settings") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            // Account area.
+            item {
+                if (isGlass) {
+                    GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusCard)) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AccountAvatar(
+                                imageUrl = if (clerkSignedIn) accountImageUrl else null,
+                                contentDescription = if (clerkSignedIn) clerkName.ifBlank { "Account" } else null,
+                                iconTint = GlassTokens.Silver,
+                                modifier = Modifier.size(56.dp).clip(CircleShape)
+                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(GlassTokens.Violet.copy(alpha = 0.6f), GlassTokens.Ice.copy(alpha = 0.42f))))
+                                    .border(1.dp, GlassTokens.BorderBrush, CircleShape),
+                            )
+                            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                if (clerkSignedIn) {
+                                    Text(clerkName.ifBlank { "Signed in" }, style = MaterialTheme.typography.titleMedium)
+                                    Text(clerkEmail.ifBlank { "Signed in to AURALIS" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Text("Local listener", style = MaterialTheme.typography.titleMedium)
+                                    Text("Offline library · ${sources.size} folder${if (sources.size == 1) "" else "s"} linked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (clerkSignedIn) TextButton(onClick = onClerkSignOut) { Text("Sign out") }
+                        }
+                    }
+                } else {
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AccountAvatar(
+                                imageUrl = if (clerkSignedIn) accountImageUrl else null,
+                                contentDescription = if (clerkSignedIn) clerkName.ifBlank { "Account" } else null,
+                                iconTint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                            )
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(
+                                    if (clerkSignedIn) clerkName.ifBlank { "Signed in" } else "Local listener",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                if (clerkSignedIn && clerkEmail.isNotBlank()) {
+                                    Text(clerkEmail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (!clerkSignedIn) {
+                                    Text("Offline library", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (clerkSignedIn) TextButton(onClick = onClerkSignOut) { Text("Sign out") }
+                        }
+                    }
+                }
+            }
+
+            (1..3).forEach { group ->
+                val groupItems = filtered.filter { it.group == group }
+                if (groupItems.isNotEmpty()) {
+                    item {
+                        SettingsGroupCard {
+                            groupItems.forEachIndexed { index, category ->
+                                if (index > 0) SettingsDivider()
+                                if (category.value != null) {
+                                    SettingsValueRow(
+                                        category.icon,
+                                        category.label,
+                                        value = category.value,
+                                        summary = category.summary.ifBlank { null },
+                                        emphasis = true,
+                                    ) { onNavigate(category.destination) }
+                                } else {
+                                    SettingsRow(
+                                        category.icon,
+                                        category.label,
+                                        summary = category.summary,
+                                        emphasis = true,
+                                        onClick = { onNavigate(category.destination) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+        SettingsTopBar(
+            title = "Settings",
+            collapsed = collapsed,
+            onBack = onBack,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            onSearch = {
+                searchOpen = !searchOpen
+                if (!searchOpen) query = ""
+            },
+        )
     }
 }

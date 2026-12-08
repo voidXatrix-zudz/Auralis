@@ -636,6 +636,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                         Destination.SettingsAppearance,
                                         Destination.SettingsPerformance,
                                         Destination.SettingsStorage,
+                                        Destination.SettingsSources,
                                         Destination.SettingsAbout,
                                         -> SettingsSubScreen(
                                             destination = state.top!!,
