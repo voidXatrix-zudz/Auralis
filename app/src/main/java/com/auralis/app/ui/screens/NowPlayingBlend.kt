@@ -75,6 +75,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
@@ -510,6 +511,10 @@ fun BlendNowPlayingScreen(
                                                 )
                                             },
                                             onUserScroll = { lyricsChromeVisible = false },
+                                            onUserScrollUp = {
+                                                lyricsChromeVisible = true
+                                                lyricsInteractionTick++
+                                            },
                                             onBackgroundTap = {
                                                 lyricsChromeVisible = !lyricsChromeVisible
                                                 if (lyricsChromeVisible) lyricsInteractionTick++
@@ -652,15 +657,33 @@ fun BlendNowPlayingScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                    ) {
-                                        lyricsChromeVisible = true
-                                        lyricsInteractionTick++
-                                    },
-                            )
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                                contentAlignment = Alignment.BottomEnd,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .playerGlass(CircleShape)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClick = {
+                                                lyricsChromeVisible = true
+                                                lyricsInteractionTick++
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                                        contentDescription = "Show playback controls",
+                                        tint = Color(0xFFFFD57E),
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+                            }
                         }
                     }
 

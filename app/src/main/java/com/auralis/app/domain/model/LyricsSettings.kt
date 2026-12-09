@@ -106,14 +106,12 @@ enum class LyricsFontChoice(
     val displayName: String,
     val subtitle: String,
 ) {
+    SF_PRO_DISPLAY("sf_pro_display", "SF Pro Display", "Apple system display · Bold 700"),
     INTER("inter", "Inter", "Modern clean sans-serif"),
-    OUTFIT("outfit", "Outfit", "Geometric precision"),
     JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono", "Cyber terminal monospace"),
     PAPYRUS("papyrus", "Papyrus", "Organic Egyptian brush script"),
     MINECRAFT("minecraft", "Minecraft", "8-Bit retro arcade pixel"),
-    PATRICK_HAND("patrick_hand", "Patrick Hand", "Warm whimsical handwriting"),
     COMFORTAA("comfortaa", "Comfortaa", "Smooth rounded geometric"),
-    CAVEAT("caveat", "Caveat", "Natural expressive cursive"),
     LOBSTER("lobster", "Lobster", "Bold retro vintage script"),
     BEBAS_NEUE("bebas_neue", "Bebas Neue", "Impactful cinema poster caps"),
     ORBITRON("orbitron", "Orbitron", "Futuristic sci-fi synthwave"),
@@ -123,7 +121,7 @@ enum class LyricsFontChoice(
 
     companion object {
         fun fromId(id: String?): LyricsFontChoice {
-            return entries.find { it.id.equals(id, ignoreCase = true) } ?: INTER
+            return entries.find { it.id.equals(id, ignoreCase = true) } ?: SF_PRO_DISPLAY
         }
     }
 }
@@ -161,7 +159,7 @@ data class LyricsSettings(
     val preferredProvider: LyricsProviderChoice = LyricsProviderChoice.AUTO,
     val romanizeForeignLyrics: Boolean = true,
     val lyricsDisplayMode: LyricsDisplayMode = LyricsDisplayMode.DUAL_LINE,
-    val fontChoice: LyricsFontChoice = LyricsFontChoice.INTER,
+    val fontChoice: LyricsFontChoice = LyricsFontChoice.SF_PRO_DISPLAY,
     val fontSizeScale: Float = 1.00f,
     val baseColor: LyricsBaseColor = LyricsBaseColor.PURE_WHITE,
     val glowIntensity: Float = 1.00f,

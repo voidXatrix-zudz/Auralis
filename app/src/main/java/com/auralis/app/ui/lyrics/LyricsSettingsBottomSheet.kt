@@ -172,9 +172,9 @@ fun LyricsSettingsBottomSheet(
                 Spacer(Modifier.height(10.dp))
 
                 // 1. Typography & 14 Custom Fonts
-                SectionHeader("TYPOGRAPHY & FONT (14 STYLES)")
+                SectionHeader("TYPOGRAPHY & FONT (12 STYLES)")
                 Text(
-                    text = "Papyrus, Minecraft, Patrick Hand & 11 popular styles",
+                    text = "SF Pro Display (Bold 700), Inter, Papyrus & 9 more styles",
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.45f),
                     modifier = Modifier.padding(bottom = 10.dp),

@@ -82,6 +82,7 @@ fun ClassicLyricsView(
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
     onUserScroll: () -> Unit = {},
+    onUserScrollUp: () -> Unit = {},
     onBackgroundTap: () -> Unit = {},
 ) {
     val fontResolver = LocalLyricsFontResolver.current
@@ -122,11 +123,27 @@ fun ClassicLyricsView(
                 var userScrolledManually by remember { mutableStateOf(false) }
 
                 LaunchedEffect(listState) {
-                    snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
+                    var prevIdx = listState.firstVisibleItemIndex
+                    var prevOffset = listState.firstVisibleItemScrollOffset
+                    snapshotFlow {
+                        Triple(
+                            listState.isScrollInProgress,
+                            listState.firstVisibleItemIndex,
+                            listState.firstVisibleItemScrollOffset,
+                        )
+                    }.collect { (inProgress, idx, offset) ->
                         if (inProgress) {
                             userScrolledManually = true
-                            onUserScroll()
+                            val scrollingDown = idx > prevIdx || (idx == prevIdx && offset > prevOffset + 4)
+                            val scrollingUp = idx < prevIdx || (idx == prevIdx && offset < prevOffset - 4)
+                            if (scrollingDown) {
+                                onUserScroll()
+                            } else if (scrollingUp) {
+                                onUserScrollUp()
+                            }
                         }
+                        prevIdx = idx
+                        prevOffset = offset
                     }
                 }
 

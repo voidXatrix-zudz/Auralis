@@ -803,20 +803,27 @@ private fun DockMiniPill(
     ) {
         if (track == null) return@Box
 
-        Row(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = if (isGlass) DockDimens.MiniPadding else 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ArtworkImage(
-                track = track,
-                modifier = Modifier.size(if (isGlass) DockDimens.MiniArtSize else 44.dp),
-                shape = RoundedCornerShape(12.dp),
-                artUri = artworkUri,
-                neutralPlaceholder = true,
-                requestSizePx = DockDimens.MiniArtRequestPx,
-            )
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val artSize = if (isGlass) DockDimens.MiniArtSize else 44.dp
+            // Keep the artwork inset concentric with the 50% semicircular pill end.
+            val concentricInset = ((maxHeight - artSize) / 2).coerceAtLeast(4.dp)
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = concentricInset,
+                        end = if (isGlass) DockDimens.MiniPadding else 8.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ArtworkImage(
+                    track = track,
+                    modifier = Modifier.size(artSize),
+                    shape = CircleShape,
+                    artUri = artworkUri,
+                    neutralPlaceholder = true,
+                    requestSizePx = DockDimens.MiniArtRequestPx,
+                )
             Column(
                 Modifier
                     .weight(1f)
@@ -861,6 +868,7 @@ private fun DockMiniPill(
                         onClick = onNext,
                     )
                 }
+            }
             }
         }
     }
