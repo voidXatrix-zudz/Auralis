@@ -1,7 +1,13 @@
 package com.auralis.app.ui.components
 
+import android.content.Context
 import android.net.Uri
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -20,8 +26,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -29,6 +39,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -38,6 +49,7 @@ import com.auralis.app.data.youtube.fallbackThumbnailUrl
 import com.auralis.app.data.youtube.normalizeArtworkUrl
 import com.auralis.app.domain.model.Track
 import com.auralis.app.logging.AppLog
+import com.auralis.app.ui.glass.rememberReduceMotion
 import com.auralis.app.ui.performance.LocalPerformanceProfile
 import java.io.File
 
@@ -45,6 +57,74 @@ private val ArtworkKeyPattern = Regex("[a-zA-Z0-9_-]{1,80}")
 
 /** Neutral dark tile behind art that has not arrived yet (never pure black, never a grey wash). */
 private val NeutralArtworkTile = Color(0xFF151518)
+
+/**
+ * Modern, low-contrast diagonal shimmer placeholder. Falls back to a calm static [baseColor] when
+ * reduced motion or Low performance tier is active.
+ */
+fun Modifier.auralisShimmer(
+    baseColor: Color = NeutralArtworkTile,
+    highlightColor: Color = Color.White.copy(alpha = 0.09f),
+    enabled: Boolean = true,
+): Modifier = composed {
+    val reduceMotion = rememberReduceMotion()
+    val profile = LocalPerformanceProfile.current
+    if (!enabled || reduceMotion || profile.isLow) {
+        background(baseColor)
+    } else {
+        val transition = rememberInfiniteTransition(label = "auralisShimmer")
+        val progress by transition.animateFloat(
+            initialValue = -0.6f,
+            targetValue = 1.6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1350, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "shimmerProgress",
+        )
+        drawBehind {
+            drawRect(baseColor)
+            val span = maxOf(size.width, size.height).coerceAtLeast(1f)
+            val startX = size.width * progress - span * 0.35f
+            val endX = startX + span * 0.7f
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, highlightColor, Color.Transparent),
+                    start = Offset(startX, 0f),
+                    end = Offset(endX, size.height),
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * Prefetches artwork URLs into Coil 3's memory/disk cache using the same [normalizeArtworkUrl]
+ * and clamped [targetPx] size as [ArtworkImage] so cache keys match.
+ */
+fun prefetchArtworkUrls(
+    context: Context,
+    urls: List<String>,
+    targetPx: Int,
+) {
+    if (urls.isEmpty() || targetPx <= 0) return
+    val loader = SingletonImageLoader.get(context)
+    urls.asSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(36)
+        .forEach { raw ->
+            val data = normalizeArtworkUrl(raw)
+            val request = ImageRequest.Builder(context)
+                .data(data)
+                .size(targetPx)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .build()
+            loader.enqueue(request)
+        }
+}
 
 /** Local sidecar art (downloaded songs) is used directly; anything else is treated as a remote URL. */
 private fun localOrRemoteArt(value: String): Any = when {
@@ -117,17 +197,21 @@ fun ArtworkImage(
     // bitmap is drawn underneath until the new one is ready, so no recomposition flashes the tile.
     var lastPainted by remember { mutableStateOf<Pair<Any?, ImageRequest>?>(null) }
     var painted by remember(effectiveImage) { mutableStateOf(false) }
-    val fadeMs = if (profile.artworkCrossfade) 150 else 0
+    val fadeMs = if (profile.artworkCrossfade) 300 else 0
     val fade by animateFloatAsState(
         targetValue = if (painted || fadeMs == 0) 1f else 0f,
         animationSpec = tween(durationMillis = fadeMs),
         label = "artworkFade",
     )
 
+    val baseTileColor = if (neutralPlaceholder) NeutralArtworkTile else MaterialTheme.colorScheme.surfaceContainerHigh
     BoxWithConstraints(
-        modifier.clip(shape).background(
-            if (neutralPlaceholder) NeutralArtworkTile else MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
+        modifier
+            .clip(shape)
+            .auralisShimmer(
+                baseColor = baseTileColor,
+                enabled = !painted && lastPainted == null && effectiveImage != null,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current

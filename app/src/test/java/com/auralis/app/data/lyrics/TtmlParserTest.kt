@@ -21,17 +21,36 @@ class TtmlParserTest {
             </div></body></tt>
         """.trimIndent()
         assertEquals(
-            "[00:09.731]<00:09.731>The <00:09.927>club <00:10.284>rocks & rolls",
+            "[00:09.731]<00:09.731>The<00:09.927> <00:09.927>club<00:10.284> <00:10.284>rocks & rolls<00:12.105>",
             TtmlParser.parse(ttml),
         )
 
         val lyrics = LrcParser.parse(TtmlParser.parse(ttml)!!)
         val line = lyrics.synced!!.single()
         assertEquals(9_731L, line.timeMs)
+        assertEquals(12_105L, line.endMs)
         assertEquals("The club rocks & rolls", line.text)
         assertEquals(listOf("The", "club", "rocks & rolls"), line.words.map { it.text })
         assertEquals(listOf(9_731L, 9_927L, 10_284L), line.words.map { it.timeMs })
+        assertEquals(listOf(9_927L, 10_284L, 12_105L), line.words.map { it.endMs })
         assertEquals(LyricsSync.WORD, lyrics.sync)
+    }
+
+    @Test
+    fun `intra-word syllables preserve joinsNext and exact begin-end without spaces`() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+            <p begin="1.000" end="3.500"><span begin="1.000" end="1.200">o</span><span begin="1.200" end="1.500">ver</span><span begin="1.500" end="2.100">drive</span> <span begin="2.200" end="2.700">ba</span><span begin="2.700" end="3.200">by</span></p>
+            </div></body></tt>
+        """.trimIndent()
+        val parsed = TtmlParser.parse(ttml)!!
+        val lyrics = LrcParser.parse(parsed)
+        val line = lyrics.synced!!.single()
+        assertEquals("overdrive baby", line.text)
+        assertEquals(listOf("o", "ver", "drive", "ba", "by"), line.words.map { it.text })
+        assertEquals(listOf(true, true, false, true, false), line.words.map { it.joinsNext })
+        assertEquals(listOf(1_200L, 1_500L, 2_100L, 2_700L, 3_200L), line.words.map { it.endMs })
+        assertEquals(3_500L, line.endMs)
     }
 
     @Test

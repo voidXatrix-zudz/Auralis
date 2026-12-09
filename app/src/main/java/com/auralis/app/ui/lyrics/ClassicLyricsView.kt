@@ -2,6 +2,7 @@ package com.auralis.app.ui.lyrics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +81,8 @@ fun ClassicLyricsView(
     onPaste: () -> Unit,
     onImport: () -> Unit,
     modifier: Modifier = Modifier,
+    onUserScroll: () -> Unit = {},
+    onBackgroundTap: () -> Unit = {},
 ) {
     val fontResolver = LocalLyricsFontResolver.current
     val activeFontFamily = remember(lyricsSettings.fontChoice, fontResolver) {
@@ -122,6 +125,7 @@ fun ClassicLyricsView(
                     snapshotFlow { listState.isScrollInProgress }.collect { inProgress ->
                         if (inProgress) {
                             userScrolledManually = true
+                            onUserScroll()
                         }
                     }
                 }
@@ -146,7 +150,12 @@ fun ClassicLyricsView(
                 val effectiveFontSize = (lyricSizeSp * lyricsSettings.commonZoom * lyricsSettings.fontSizeScale)
                     .coerceIn(14f, 64f).sp
 
-                Box(modifier = modifier.fillMaxSize()) {
+                val bgInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = modifier
+                        .fillMaxSize()
+                        .clickable(interactionSource = bgInteraction, indication = null) { onBackgroundTap() },
+                ) {
                     SelectionContainer {
                         LazyColumn(
                             state = listState,
@@ -154,6 +163,13 @@ fun ClassicLyricsView(
                             verticalArrangement = Arrangement.spacedBy((16f * lyricsSettings.verticalSpacing).dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
+                            val firstLine = presented.firstOrNull()?.line
+                            if (firstLine != null && isInstrumentalGap(firstLine.timeMs) && livePosition < firstLine.timeMs) {
+                                item(key = "intro_gap") {
+                                    val introProgress = (livePosition.toFloat() / firstLine.timeMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                                    InstrumentalGapIndicator(color = accent, progress = introProgress)
+                                }
+                            }
                             itemsIndexed(
                                 items = presented,
                                 key = { index, item -> "${item.line.timeMs}_$index" },
@@ -178,14 +194,15 @@ fun ClassicLyricsView(
                                 )
 
                                 val nextLine = presented.getOrNull(index + 1)?.line
-                                val lineEnd = line.endMs ?: nextLine?.timeMs
+                                val lineEnd = line.words.lastOrNull()?.endMs ?: line.endMs ?: nextLine?.timeMs
                                 val gapDuration = if (nextLine != null && lineEnd != null) {
                                     nextLine.timeMs - lineEnd
                                 } else {
                                     0L
                                 }
-                                if (gapDuration >= 4000L && index == activeIndex) {
-                                    InstrumentalGapIndicator(color = accent)
+                                if (nextLine != null && lineEnd != null && isInstrumentalGap(gapDuration) && livePosition in lineEnd..nextLine.timeMs) {
+                                    val gapProgress = ((livePosition - lineEnd).toFloat() / gapDuration.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                                    InstrumentalGapIndicator(color = accent, progress = gapProgress)
                                 }
                             }
                         }

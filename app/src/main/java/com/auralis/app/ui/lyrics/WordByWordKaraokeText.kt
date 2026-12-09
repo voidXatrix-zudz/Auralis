@@ -1,8 +1,12 @@
 package com.auralis.app.ui.lyrics
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import com.auralis.app.ui.glass.rememberReduceMotion
+import com.auralis.app.ui.performance.LocalPerformanceProfile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -195,7 +199,7 @@ private val LrcLine.sweepSpans: List<IntRange>
         for (word in words) {
             val length = word.text.length
             if (length > 0) spans += offset until (offset + length)
-            offset += length + 1
+            offset += length + if (word.joinsNext) 0 else 1
         }
         return spans
     }
@@ -226,9 +230,35 @@ private fun LrcLine.revealedChars(positionMs: Long): Float {
             val revealedInWord = length * ((positionMs - word.timeMs) / duration).coerceIn(0f, 1f)
             return offset + revealedInWord.coerceIn(0f, length.toFloat())
         }
-        offset += length + 1
+        offset += length + if (word.joinsNext) 0 else 1
     }
     return text.length.toFloat()
+}
+
+/**
+ * Indivisible word unit composed of 1 or more consecutive [LrcWord] syllable tokens where
+ * preceding tokens have [LrcWord.joinsNext] == true.
+ */
+internal data class WordCluster(
+    val startIndex: Int,
+    val tokens: List<LrcWord>,
+)
+
+/** Groups syllable-split [LrcWord]s into indivisible word clusters for non-breaking FlowRow layout. */
+internal fun groupWordClusters(words: List<LrcWord>): List<WordCluster> {
+    if (words.isEmpty()) return emptyList()
+    val clusters = mutableListOf<WordCluster>()
+    var currentStart = 0
+    val current = mutableListOf<LrcWord>()
+    words.forEachIndexed { index, word ->
+        if (current.isEmpty()) currentStart = index
+        current += word
+        if (!word.joinsNext || index == words.lastIndex) {
+            clusters += WordCluster(currentStart, current.toList())
+            current.clear()
+        }
+    }
+    return clusters
 }
 
 private fun LrcWord.revealedCharsInWord(positionMs: Long, effectiveEnd: Long): Float {
@@ -302,25 +332,26 @@ private val StartCenterOrigin = TransformOrigin(0f, 0.5f)
 private val WordCenterOrigin = TransformOrigin(0.5f, 0.5f)
 
 @Composable
-private fun ActiveKaraokeWord(
-    word: LrcWord,
-    effectiveEndMs: Long,
+private fun ActiveKaraokeCluster(
+    cluster: WordCluster,
+    allWords: List<LrcWord>,
+    lineEndMs: Long?,
     textStyle: TextStyle,
     glowTextStyle: TextStyle,
     baseColor: Color,
     sweepColor: Color,
-    fontPx: Float,
-    bounceFactor: Float,
+    liftPx: Float,
     positionProvider: () -> Long,
 ) {
-    var bounceScale by remember(word) { mutableFloatStateOf(1f) }
-    var bounceLiftPx by remember(word) { mutableFloatStateOf(0f) }
-    var framePlayPositionMs by remember(word) { mutableLongStateOf(positionProvider()) }
+    val clusterStartMs = cluster.tokens.first().timeMs
+    val lastIdx = cluster.startIndex + cluster.tokens.lastIndex
+    val clusterEndMs = cluster.tokens.last().effectiveEndMs(allWords.getOrNull(lastIdx + 1)?.timeMs, lineEndMs)
+
+    var currentLiftPx by remember(cluster, liftPx) { mutableFloatStateOf(0f) }
+    var framePlayPositionMs by remember(cluster) { mutableLongStateOf(positionProvider()) }
     val provider by rememberUpdatedState(positionProvider)
 
-    LaunchedEffect(word, bounceFactor) {
-        val sScale = Spr(1f, 0.88f, 0.64f)
-        val sLift = Spr(0f, 1.45f, 0.4f)
+    LaunchedEffect(cluster, liftPx) {
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -328,54 +359,62 @@ private fun ActiveKaraokeWord(
             last = now
             val pos = provider()
             framePlayPositionMs = pos
-            var goalScale = 1f
-            var goalLift = 0f
-            if (pos >= word.timeMs && pos < effectiveEndMs) {
-                val dur = (effectiveEndMs - word.timeMs).coerceAtLeast(1L)
-                val p = (pos - word.timeMs).toFloat() / dur
-                val strength = (dur / 900f).coerceIn(0.4f, 1f) * bounceFactor
-                goalScale = 1f + (BounceScale.at(p) - 1f).coerceAtLeast(-0.02f) * BOUNCE_SCALE_GAIN * strength
-                goalLift = BounceLift.at(p) * BOUNCE_LIFT_GAIN * fontPx * strength
+
+            val targetLift = if (liftPx == 0f || pos < clusterStartMs) {
+                0f
+            } else if (pos < clusterEndMs) {
+                val dur = (clusterEndMs - clusterStartMs).coerceAtLeast(1L).toFloat()
+                val t = ((pos - clusterStartMs) / dur).coerceIn(0f, 1f)
+                // Smooth monotonic ease-out lift (no bounce/rebound).
+                val eased = 1f - (1f - t) * (1f - t)
+                liftPx * eased
+            } else {
+                // Already sung on the active line: hold at lifted offset (zero mid-line drop).
+                liftPx
             }
-            sScale.step(goalScale, dt)
-            sLift.step(goalLift, dt)
-            bounceScale = sScale.pos
-            bounceLiftPx = sLift.pos
+            val alpha = 1f - exp(-18f * dt)
+            currentLiftPx += (targetLift - currentLiftPx) * alpha
         }
     }
 
-    var wordLayout by remember(word.text) { mutableStateOf<TextLayoutResult?>(null) }
-
-    Box(
+    androidx.compose.foundation.layout.Row(
         modifier = Modifier.graphicsLayer {
-            scaleX = bounceScale
-            scaleY = bounceScale
-            translationY = bounceLiftPx
-            transformOrigin = WordCenterOrigin
+            translationY = currentLiftPx
         },
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = word.text,
-            style = textStyle,
-            color = baseColor,
-            onTextLayout = { wordLayout = it },
-        )
-
-        Text(
-            text = word.text,
-            style = glowTextStyle,
-            color = sweepColor,
-            modifier = Modifier.drawWithContent {
-                val layout = wordLayout
-                val pos = framePlayPositionMs
-                val revealed = word.revealedCharsInWord(pos, effectiveEndMs)
-                if (layout != null && revealed > 0f) {
-                    sweepText(layout, revealed, emptyList())
-                } else if (revealed >= word.text.length) {
-                    drawContent()
+        cluster.tokens.forEachIndexed { tokenOffset, word ->
+            val globalIdx = cluster.startIndex + tokenOffset
+            val nextStart = allWords.getOrNull(globalIdx + 1)?.timeMs
+            val wordEnd = word.effectiveEndMs(nextStart, lineEndMs)
+            key("${word.timeMs}_$globalIdx") {
+                var wordLayout by remember(word.text) { mutableStateOf<TextLayoutResult?>(null) }
+                Box {
+                    Text(
+                        text = word.text,
+                        style = textStyle,
+                        color = baseColor,
+                        onTextLayout = { wordLayout = it },
+                    )
+                    Text(
+                        text = word.text,
+                        style = glowTextStyle,
+                        color = sweepColor,
+                        modifier = Modifier.drawWithContent {
+                            val layout = wordLayout
+                            val pos = framePlayPositionMs
+                            val revealed = word.revealedCharsInWord(pos, wordEnd)
+                            if (layout != null && revealed > 0f) {
+                                sweepText(layout, revealed, emptyList())
+                            } else if (revealed >= word.text.length) {
+                                drawContent()
+                            }
+                        },
+                    )
                 }
-            },
-        )
+            }
+        }
     }
 }
 
@@ -448,19 +487,27 @@ fun WordByWordKaraokeText(
     val animatedScale = remember { Animatable(targetScale) }
 
     LaunchedEffect(targetAlpha) {
-        animatedAlpha.animateTo(targetAlpha, animationSpec = tween(durationMillis = 320))
+        animatedAlpha.animateTo(targetAlpha, animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(targetScale) {
         animatedScale.animateTo(
             targetScale,
-            animationSpec = spring(dampingRatio = 0.62f, stiffness = 170f),
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 240f),
         )
     }
 
     val interactionSource = remember { MutableInteractionSource() }
     val currentPositionProvider by rememberUpdatedState(positionProvider)
     val density = LocalDensity.current
-    val fontPx = with(density) { fontSize.toPx() }
+    val reduceMotion = rememberReduceMotion()
+    val perfProfile = LocalPerformanceProfile.current
+    val liftPx = remember(density, reduceMotion, perfProfile.isLow, bounceFactor) {
+        if (reduceMotion || perfProfile.isLow || bounceFactor <= 0f) {
+            0f
+        } else {
+            with(density) { (-2.2).dp.toPx() }
+        }
+    }
     val wordSpacing = with(density) { (fontSize * 0.26f).toDp() }
 
     val lyricsFontFamily = LocalLyricsFontFamily.current
@@ -523,24 +570,23 @@ fun WordByWordKaraokeText(
             contentAlignment = Alignment.CenterStart,
         ) {
             if (!selectionMode && isActive && line.words.isNotEmpty()) {
+                val clusters = remember(line.words) { groupWordClusters(line.words) }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(wordSpacing, Alignment.Start),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    line.words.forEachIndexed { wordIdx, word ->
-                        val nextStart = line.words.getOrNull(wordIdx + 1)?.timeMs
-                        val wordEnd = word.effectiveEndMs(nextStart, line.endMs)
-                        key("${word.timeMs}_$wordIdx") {
-                            ActiveKaraokeWord(
-                                word = word,
-                                effectiveEndMs = wordEnd,
+                    clusters.forEach { cluster ->
+                        key("${cluster.startIndex}_${cluster.tokens.first().timeMs}") {
+                            ActiveKaraokeCluster(
+                                cluster = cluster,
+                                allWords = line.words,
+                                lineEndMs = line.endMs,
                                 textStyle = textStyle,
                                 glowTextStyle = activeGlowTextStyle,
                                 baseColor = activeBaseColor,
                                 sweepColor = sweepResolvedColor,
-                                fontPx = fontPx,
-                                bounceFactor = bounceFactor,
+                                liftPx = liftPx,
                                 positionProvider = currentPositionProvider,
                             )
                         }

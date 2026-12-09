@@ -145,6 +145,7 @@ fun CinematicKineticLyricsView(
     onSeekTo: (Long) -> Unit = {},
     positionProvider: () -> Long = { 0L },
     isLandscape: Boolean = false,
+    onBackgroundTap: () -> Unit = {},
 ) {
     val syncedLines = lyrics?.synced.orEmpty()
     val displayMode = remember(settings.lyricsDisplayMode, settings.romanizeForeignLyrics) {
@@ -253,10 +254,21 @@ fun CinematicKineticLyricsView(
             val curLine = displayLines[i]
             val prevLine = if (i > 0) displayLines[i - 1] else null
 
+            if (prevLine == null && isInstrumentalGap(curLine.timeMs)) {
+                newBlocks.add(
+                    KineticBlock.InstrumentalBlock(
+                        startMs = 0L,
+                        endMs = (curLine.timeMs - 200L).coerceAtLeast(0L),
+                        cx = 0f,
+                        cy = cursorY,
+                    ),
+                )
+                cursorY += 200f * vScale * density.density
+            }
             if (prevLine != null) {
-                val prevEndMs = prevLine.endMs ?: (prevLine.timeMs + 3000L)
+                val prevEndMs = prevLine.words.lastOrNull()?.endMs ?: prevLine.endMs ?: (prevLine.timeMs + 3000L)
                 val gap = curLine.timeMs - prevEndMs
-                if (gap >= 2800L) {
+                if (isInstrumentalGap(gap)) {
                     cursorY += 160f * vScale * density.density
                     newBlocks.add(
                         KineticBlock.InstrumentalBlock(
@@ -585,6 +597,8 @@ fun CinematicKineticLyricsView(
 
                     if (tappedWord != null) {
                         onSeekTo(tappedWord.startMs)
+                    } else {
+                        onBackgroundTap()
                     }
                 }
             },

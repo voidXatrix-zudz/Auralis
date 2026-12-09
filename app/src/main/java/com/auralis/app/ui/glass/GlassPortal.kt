@@ -1,7 +1,9 @@
 package com.auralis.app.ui.glass
 
 import android.view.View
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -95,6 +97,7 @@ internal class GlassPortalEntry(
     val dismissOnOutsideTap: Boolean,
     val dismissOnBack: Boolean,
     val maxHeight: Dp,
+    val tintOverride: androidx.compose.ui.graphics.Color? = null,
     val onDismiss: () -> Unit,
     val content: @Composable ColumnScope.() -> Unit,
 )
@@ -108,10 +111,34 @@ fun GlassPortalHost(state: GlassPortalState, modifier: Modifier = Modifier) {
     val slots = state.slots
     if (slots.isEmpty()) return
     val top = slots.last().entry
-    BackHandler(enabled = top.dismissOnBack) { top.onDismiss() }
+    var backProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = top.dismissOnBack) { progress ->
+        try {
+            progress.collect { backEvent ->
+                backProgress = backEvent.progress
+            }
+            backProgress = 0f
+            top.onDismiss()
+        } catch (e: CancellationException) {
+            backProgress = 0f
+            throw e
+        }
+    }
 
     var origin by remember { mutableStateOf(Offset.Zero) }
-    Box(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (backProgress > 0f) {
+                    val s = 1f - 0.08f * backProgress
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - 0.2f * backProgress
+                }
+            }
+            .onGloballyPositioned { origin = it.positionInRoot() },
+    ) {
         slots.forEach { slot -> key(slot.key) { PortalLayer(slot.entry, origin) } }
     }
 }
@@ -191,7 +218,7 @@ private fun PortalSurface(
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
             .then(if (centered) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.widthIn(min = 188.dp, max = 300.dp).width(IntrinsicSize.Max))
-            .auralisGlass(shape, GlassRole.Panel)
+            .auralisGlass(shape, GlassRole.Panel, tintOverride = entry.tintOverride)
             .pointerInput(Unit) { detectTapGestures { } }
             .verticalScroll(scroll)
             .then(if (centered) Modifier else Modifier.padding(horizontal = 4.dp, vertical = 6.dp)),
@@ -206,6 +233,7 @@ internal fun GlassPortalMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     maxHeight: Dp,
+    tintOverride: androidx.compose.ui.graphics.Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val anchor = remember { mutableStateOf(Rect.Zero) }
@@ -220,7 +248,7 @@ internal fun GlassPortalMenu(
         },
     )
 
-    DisposableEffect(expanded) {
+    DisposableEffect(expanded, tintOverride) {
         if (expanded) {
             portal.show(
                 slotKey,
@@ -229,6 +257,7 @@ internal fun GlassPortalMenu(
                     dismissOnOutsideTap = true,
                     dismissOnBack = true,
                     maxHeight = maxHeight,
+                    tintOverride = tintOverride,
                     onDismiss = { dismiss() },
                     content = { body() },
                 ),

@@ -4,7 +4,9 @@ import com.auralis.app.domain.model.LrcLine
 import com.auralis.app.domain.model.LrcWord
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -75,5 +77,31 @@ class KaraokeLyricsTest {
         assertEquals(1f, estimatePlaybackSpeed(1_000, 1_000, 5_000, 1_500, true, true), 0.001f)
         // First sample.
         assertEquals(1f, estimatePlaybackSpeed(-1, 0, 1_500, 1_500, true, true), 0.001f)
+    }
+
+    @Test
+    fun `syllable clusters group intra-word tokens without breaking words`() {
+        val words = listOf(
+            LrcWord(1000L, "o", 1200L, joinsNext = true),
+            LrcWord(1200L, "ver", 1500L, joinsNext = true),
+            LrcWord(1500L, "drive", 2100L, joinsNext = false),
+            LrcWord(2200L, "ba", 2700L, joinsNext = true),
+            LrcWord(2700L, "by", 3200L, joinsNext = false),
+        )
+        val clusters = groupWordClusters(words)
+        assertEquals(2, clusters.size)
+        assertEquals(listOf("o", "ver", "drive"), clusters[0].tokens.map { it.text })
+        assertEquals(0, clusters[0].startIndex)
+        assertEquals(listOf("ba", "by"), clusters[1].tokens.map { it.text })
+        assertEquals(3, clusters[1].startIndex)
+        assertTrue(canKaraoke(LrcLine(1000L, "overdrive baby", words)))
+    }
+
+    @Test
+    fun `instrumental gap threshold triggers strictly above 3000ms`() {
+        assertFalse(isInstrumentalGap(2_999L))
+        assertFalse(isInstrumentalGap(3_000L))
+        assertTrue(isInstrumentalGap(3_001L))
+        assertTrue(isInstrumentalGap(8_000L))
     }
 }

@@ -15,11 +15,20 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.CancellationException
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -321,11 +330,45 @@ fun BlendNowPlayingScreen(
     }
     val isFavorite = track.id in favorites
 
-    BackHandler(enabled = panel != NowPlayingPanel.NONE) { panel = NowPlayingPanel.NONE }
-    BackHandler(enabled = panel == NowPlayingPanel.NONE && lyricsOpen) { lyricsOpen = false }
-    BackHandler(enabled = panel == NowPlayingPanel.NONE && !lyricsOpen) { onBack() }
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+    var predictiveBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { backEvent ->
+                predictiveBackProgress = backEvent.progress
+                predictiveBackEdge = backEvent.swipeEdge
+            }
+            predictiveBackProgress = 0f
+            when {
+                panel != NowPlayingPanel.NONE -> panel = NowPlayingPanel.NONE
+                lyricsOpen -> lyricsOpen = false
+                else -> onBack()
+            }
+        } catch (e: CancellationException) {
+            predictiveBackProgress = 0f
+            throw e
+        }
+    }
 
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = predictiveBackProgress
+                if (p > 0f) {
+                    val s = 1f - 0.07f * p
+                    val dir = if (predictiveBackEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    scaleX = s
+                    scaleY = s
+                    if (panel == NowPlayingPanel.NONE && !lyricsOpen) {
+                        translationY = p * 72.dp.toPx()
+                    } else {
+                        translationX = dir * p * 36.dp.toPx()
+                    }
+                    alpha = 1f - 0.16f * p
+                }
+            },
+    ) {
         when {
             lyricsOpen -> LiquidLyricsScreen(
                 track = track,
@@ -373,6 +416,15 @@ fun BlendNowPlayingScreen(
                     }
                 }
 
+                var lyricsChromeVisible by remember(panel) { mutableStateOf(true) }
+                var lyricsInteractionTick by remember { mutableLongStateOf(0L) }
+                LaunchedEffect(panel, lyricsChromeVisible, lyricsInteractionTick) {
+                    if (panel == NowPlayingPanel.LYRICS && lyricsChromeVisible) {
+                        kotlinx.coroutines.delay(2_800L)
+                        lyricsChromeVisible = false
+                    }
+                }
+
                 // Cinematic lyrics draw above the recorded background layer, never inside it: the
                 // per-frame camera/starfield work must not re-record the glass backdrop.
                 if (isCinematicLyricsOpen) {
@@ -385,6 +437,12 @@ fun BlendNowPlayingScreen(
                         layoutSeed = kineticLayoutSeed,
                         onSeekTo = { ts -> onSeek((ts - lyricsOffsetMs).coerceAtLeast(0L)) },
                         positionProvider = { liveLyricsPos },
+                        onBackgroundTap = {
+                            if (isCinematicLyricsOpen) {
+                                lyricsChromeVisible = true
+                                lyricsInteractionTick++
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -450,6 +508,11 @@ fun BlendNowPlayingScreen(
                                                 lyricImporter.launch(
                                                     arrayOf("text/plain", "application/octet-stream", "application/x-subrip", "*/*"),
                                                 )
+                                            },
+                                            onUserScroll = { lyricsChromeVisible = false },
+                                            onBackgroundTap = {
+                                                lyricsChromeVisible = !lyricsChromeVisible
+                                                if (lyricsChromeVisible) lyricsInteractionTick++
                                             },
                                             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp),
                                         )
@@ -526,6 +589,7 @@ fun BlendNowPlayingScreen(
                                                 onUpdateLyricsSettings(lyricsSettings.copy(style = style))
                                             },
                                             onOpenAdvancedLyricsSettings = { advancedLyricsSheetOpen = true },
+                                            artPalette = palette,
                                         )
                                         Spacer(Modifier.height(if (compact) 9.dp else 12.dp))
                                         LyricsPreviewRow(
@@ -541,42 +605,63 @@ fun BlendNowPlayingScreen(
                                 }
                             }
                         }
-                        BlendControls(
-                            positionMs = playback.positionMs,
-                            durationMs = duration,
-                            qualityText = qualityText,
-                            onQualityClick = { audioOutputOpen = false; audioInfoOpen = true },
-                            onSeek = onSeek,
-                            playing = playback.playing,
-                            onPrevious = onPrevious,
-                            onPlayPause = onPlayPause,
-                            onNext = onNext,
-                            // Slightly larger transport controls only in the plain album-art view; Lyrics
-                            // and Queue panels keep the original dimensions.
-                            enlargedControls = panel == NowPlayingPanel.NONE,
-                            playbackError = playback.error,
-                            bluetoothOutputName = bluetoothOutputName,
-                            deviceName = deviceName,
-                            lyricsActive = panel == NowPlayingPanel.LYRICS,
-                            lyricsLabel = if (panel == NowPlayingPanel.LYRICS) lyricsByLabel(lyrics) else null,
-                            onLyricsLabelClick = { lyricsProviderPickerOpen = true },
-                            onLyricsToggle = {
-                                panel = if (panel == NowPlayingPanel.LYRICS) NowPlayingPanel.NONE else NowPlayingPanel.LYRICS
-                            },
-                            queueActive = panel == NowPlayingPanel.QUEUE,
-                            onQueueToggle = {
-                                panel = if (panel == NowPlayingPanel.QUEUE) NowPlayingPanel.NONE else NowPlayingPanel.QUEUE
-                            },
-                            shuffleActive = playback.shuffle,
-                            repeatMode = playback.repeat,
-                            onShuffle = onShuffle,
-                            onRepeat = onRepeat,
-                            onOutput = { audioInfoOpen = false; audioOutputOpen = true },
-                            onOutputLabelClick = { audioInfoOpen = false; audioOutputOpen = true },
-                            compact = compact,
-                            collapsedGaps = 1f - morph,
-                            isCinematicLyricsOpen = isCinematicLyricsOpen,
-                        )
+                        val showBottomControls = panel != NowPlayingPanel.LYRICS || lyricsChromeVisible
+                        AnimatedVisibility(
+                            visible = showBottomControls,
+                            enter = slideInVertically(animationSpec = tween(260)) { it } + fadeIn(tween(220)),
+                            exit = slideOutVertically(animationSpec = tween(260)) { it } + fadeOut(tween(180)),
+                        ) {
+                            BlendControls(
+                                positionMs = playback.positionMs,
+                                durationMs = duration,
+                                qualityText = qualityText,
+                                onQualityClick = { audioOutputOpen = false; audioInfoOpen = true },
+                                onSeek = onSeek,
+                                playing = playback.playing,
+                                onPrevious = onPrevious,
+                                onPlayPause = onPlayPause,
+                                onNext = onNext,
+                                // Slightly larger transport controls only in the plain album-art view; Lyrics
+                                // and Queue panels keep the original dimensions.
+                                enlargedControls = panel == NowPlayingPanel.NONE,
+                                playbackError = playback.error,
+                                bluetoothOutputName = bluetoothOutputName,
+                                deviceName = deviceName,
+                                lyricsActive = panel == NowPlayingPanel.LYRICS,
+                                lyricsLabel = if (panel == NowPlayingPanel.LYRICS) lyricsByLabel(lyrics) else null,
+                                onLyricsLabelClick = { lyricsProviderPickerOpen = true },
+                                onLyricsToggle = {
+                                    panel = if (panel == NowPlayingPanel.LYRICS) NowPlayingPanel.NONE else NowPlayingPanel.LYRICS
+                                },
+                                queueActive = panel == NowPlayingPanel.QUEUE,
+                                onQueueToggle = {
+                                    panel = if (panel == NowPlayingPanel.QUEUE) NowPlayingPanel.NONE else NowPlayingPanel.QUEUE
+                                },
+                                shuffleActive = playback.shuffle,
+                                repeatMode = playback.repeat,
+                                onShuffle = onShuffle,
+                                onRepeat = onRepeat,
+                                onOutput = { audioInfoOpen = false; audioOutputOpen = true },
+                                onOutputLabelClick = { audioInfoOpen = false; audioOutputOpen = true },
+                                compact = compact,
+                                collapsedGaps = 1f - morph,
+                                isCinematicLyricsOpen = isCinematicLyricsOpen,
+                            )
+                        }
+                        if (!showBottomControls) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
+                                        lyricsChromeVisible = true
+                                        lyricsInteractionTick++
+                                    },
+                            )
+                        }
                     }
 
                     // Cinematic lyrics run full-bleed under the header; this scrim keeps the compact
@@ -649,6 +734,7 @@ fun BlendNowPlayingScreen(
                                 onUpdateLyricsSettings(lyricsSettings.copy(style = style))
                             },
                             onOpenAdvancedLyricsSettings = { advancedLyricsSheetOpen = true },
+                            artPalette = palette,
                             modifier = Modifier.align(Alignment.TopStart),
                         )
                     }
@@ -662,6 +748,18 @@ fun BlendNowPlayingScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         DragHandle(onClose = onBack)
+                    }
+                    if (advancedLyricsSheetOpen) {
+                        LyricsSettingsBottomSheet(
+                            settings = lyricsSettings,
+                            onUpdateSettings = onUpdateLyricsSettings,
+                            onDismissRequest = { advancedLyricsSheetOpen = false },
+                            onShuffleLayout = { kineticLayoutSeed = System.nanoTime() },
+                            onOpenOffsetControls = { lyricsOffsetDialogOpen = true },
+                            onSearchAgain = { onRetryLyrics(track) },
+                            currentLyrics = lyrics,
+                            artPalette = palette,
+                        )
                     }
                 }
             }
@@ -716,18 +814,6 @@ fun BlendNowPlayingScreen(
             onAdjustOffset = onAdjustLyricsOffset,
             onReset = onResetLyricsOffset,
             onDismiss = { lyricsOffsetDialogOpen = false },
-        )
-    }
-
-    if (advancedLyricsSheetOpen) {
-        LyricsSettingsBottomSheet(
-            settings = lyricsSettings,
-            onUpdateSettings = onUpdateLyricsSettings,
-            onDismissRequest = { advancedLyricsSheetOpen = false },
-            onShuffleLayout = { kineticLayoutSeed = System.nanoTime() },
-            onOpenOffsetControls = { lyricsOffsetDialogOpen = true },
-            onSearchAgain = { onRetryLyrics(track) },
-            currentLyrics = lyrics,
         )
     }
 
@@ -913,6 +999,7 @@ private fun CompactHeaderRow(
     lyricsStyle: LyricsStyle,
     onSelectLyricsStyle: (LyricsStyle) -> Unit,
     onOpenAdvancedLyricsSettings: () -> Unit,
+    artPalette: ArtPalette? = null,
     modifier: Modifier = Modifier,
 ) {
     val titleFamily = remember(track.title) { LyricsTypography.familyFor(track.title) }
@@ -992,6 +1079,7 @@ private fun CompactHeaderRow(
                 lyricsStyle = lyricsStyle,
                 onSelectLyricsStyle = onSelectLyricsStyle,
                 onOpenAdvancedLyricsSettings = onOpenAdvancedLyricsSettings,
+                artPalette = artPalette,
             )
         }
     }
@@ -1149,6 +1237,7 @@ private fun TitleBlock(
     lyricsStyle: LyricsStyle,
     onSelectLyricsStyle: (LyricsStyle) -> Unit,
     onOpenAdvancedLyricsSettings: () -> Unit,
+    artPalette: ArtPalette? = null,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -1208,6 +1297,7 @@ private fun TitleBlock(
                 lyricsStyle = lyricsStyle,
                 onSelectLyricsStyle = onSelectLyricsStyle,
                 onOpenAdvancedLyricsSettings = onOpenAdvancedLyricsSettings,
+                artPalette = artPalette,
             )
         }
     }
@@ -1236,12 +1326,17 @@ private fun PlayerMoreMenu(
     lyricsStyle: LyricsStyle,
     onSelectLyricsStyle: (LyricsStyle) -> Unit,
     onOpenAdvancedLyricsSettings: () -> Unit,
+    artPalette: ArtPalette? = null,
 ) {
     val downloads = LocalDownloadActions.current
     val downloaded = (track.remoteId ?: track.id.removePrefix("yt:")) in downloads.downloadedIds
     // The menu is a popup window: it must not sample the player's recorded layer.
     CompositionLocalProvider(LocalAppBackdrop provides null) {
-        GlassMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        GlassMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            tintOverride = artPalette?.darkMuted,
+        ) {
             DropdownMenuItem(
                 text = { Text("Add to playlist") },
                 leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },

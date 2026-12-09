@@ -292,7 +292,7 @@ fun GlassSettingsScreen(
                     .fillMaxWidth()
                     .height(56.dp)
                     .graphicsLayer { alpha = collapse }
-                    .background(GlassTokens.Obsidian.copy(alpha = 0.72f))
+                    .background(GlassTokens.TINT_COLOR_DOCK.copy(alpha = 0.82f))
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

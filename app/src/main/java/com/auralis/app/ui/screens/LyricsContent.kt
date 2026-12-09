@@ -95,7 +95,9 @@ import com.auralis.app.domain.model.Lyrics
 import com.auralis.app.domain.model.LyricsSource
 import com.auralis.app.domain.model.ThemeStyle
 import com.auralis.app.ui.glass.rememberReduceMotion
+import com.auralis.app.ui.lyrics.InstrumentalGapIndicator
 import com.auralis.app.ui.lyrics.WordRanges
+import com.auralis.app.ui.lyrics.isInstrumentalGap
 import com.auralis.app.ui.lyrics.rememberLyricsPosition
 import com.auralis.app.ui.lyrics.wordRanges
 import com.auralis.app.ui.performance.LocalPerformanceProfile
@@ -118,7 +120,7 @@ private sealed interface LyricRow {
         override val key: String get() = "line-$index"
     }
 
-    data class Gap(val index: Int, val endMs: Long) : LyricRow {
+    data class Gap(val index: Int, val startMs: Long, val endMs: Long) : LyricRow {
         override val key: String get() = "gap-$index"
     }
 }
@@ -264,14 +266,18 @@ fun LyricsContent(
 
     val rows = remember(lines, durationMs) {
         buildList<LyricRow> {
+            val first = lines.firstOrNull()
+            if (first != null && isInstrumentalGap(first.timeMs)) {
+                add(LyricRow.Gap(-1, 0L, first.timeMs))
+            }
             lines.forEachIndexed { index, line ->
                 add(LyricRow.Line(index, line))
-                // A long instrumental stretch after this line (to the next line, or to the end of a
-                // trailing section) shows breathing dots, so a gap never looks like a freeze.
+                // A long instrumental stretch (> 3s) after this line's end shows 3 floating dots.
                 val next = lines.getOrNull(index + 1)
-                val gapEnd = next?.timeMs ?: durationMs.takeIf { it > line.timeMs }
-                if (gapEnd != null && gapEnd - line.timeMs >= 6_000L) {
-                    add(LyricRow.Gap(index, gapEnd))
+                val lineEnd = line.words.lastOrNull()?.endMs ?: line.endMs ?: line.timeMs
+                val gapEnd = next?.timeMs ?: durationMs.takeIf { it > lineEnd }
+                if (gapEnd != null && isInstrumentalGap(gapEnd - lineEnd)) {
+                    add(LyricRow.Gap(index, lineEnd, gapEnd))
                 }
             }
         }
@@ -397,15 +403,16 @@ fun LyricsContent(
                                     )
                                 }
                                 is LyricRow.Gap -> {
-                                    val line = lines[row.index]
-                                    val visible = active == row.index &&
-                                        effectivePosition - line.timeMs > 2_000 &&
-                                        row.endMs - effectivePosition > 500
-                                    InstrumentalGap(
-                                        visible = visible,
-                                        accent = accent,
-                                        animated = motionEnabled,
-                                    )
+                                    val visible = effectivePosition in row.startMs..row.endMs
+                                    if (visible) {
+                                        val span = (row.endMs - row.startMs).coerceAtLeast(1L)
+                                        val progress = ((effectivePosition - row.startMs).toFloat() / span).coerceIn(0f, 1f)
+                                        InstrumentalGapIndicator(
+                                            color = accent,
+                                            progress = progress,
+                                            modifier = Modifier.padding(horizontal = 4.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -48,7 +48,12 @@ enum class GlassRole { Dock, Panel }
  *  - Low tier -> blur (16dp) + rim, no lens. The content behind stays blurred at every tier.
  */
 @Composable
-fun Modifier.auralisGlass(shape: Shape, role: GlassRole, lens: Boolean = true): Modifier {
+fun Modifier.auralisGlass(
+    shape: Shape,
+    role: GlassRole,
+    lens: Boolean = true,
+    tintOverride: androidx.compose.ui.graphics.Color? = null,
+): Modifier {
     // read the transient drag value HERE, in the surface's own recompose scope, so a
     // slider tick rebuilds the dock / mini-player / Search circle on the same frame as the
     // Appearance preview. Reading only [LocalGlassConfig] left those surfaces stale: the local is
@@ -68,8 +73,8 @@ fun Modifier.auralisGlass(shape: Shape, role: GlassRole, lens: Boolean = true): 
         warnedMissingBackdrop = true
         AppLog.w("Glass", "A glass surface rendered without a recorded backdrop; drew the tint fallback.")
     }
-    val glass = remember(config, backdrop, shape, role, dockTransparencyScale, lens) {
-        buildAuralisGlass(config, backdrop, shape, role, dockTransparencyScale, lens)
+    val glass = remember(config, backdrop, shape, role, dockTransparencyScale, lens, tintOverride) {
+        buildAuralisGlass(config, backdrop, shape, role, dockTransparencyScale, lens, tintOverride)
     }
     return this.then(glass)
 }
@@ -81,13 +86,14 @@ private fun buildAuralisGlass(
     role: GlassRole,
     dockTransparencyScale: Float,
     lens: Boolean,
+    tintOverride: androidx.compose.ui.graphics.Color? = null,
 ): Modifier {
     val tintAlpha = when (role) {
         GlassRole.Dock -> GlassMappings.dockTintAlpha((config.dockTransparency * dockTransparencyScale).roundToInt()) *
             GlassTokens.DOCK_TINT_ALPHA_SCALE
         GlassRole.Panel -> GlassMappings.panelTintAlpha(config.glassClarity)
     }
-    val tintColor = when (role) {
+    val tintColor = tintOverride ?: when (role) {
         GlassRole.Dock -> GlassTokens.TINT_COLOR_DOCK
         GlassRole.Panel -> GlassTokens.TINT_COLOR_PANEL
     }

@@ -22,12 +22,17 @@ enum class LyricsSource { EMBEDDED, LRC, USER, LRCLIB }
  */
 enum class LyricsSync { PLAIN, LINE, WORD }
 
-/** One timed word inside an enhanced-LRC line. [endMs] is the word's end, when known. */
+/**
+ * One timed word or syllable inside an enhanced-LRC line. [endMs] is the token's end, when known.
+ * [joinsNext] is true when this token is a mid-word syllable that attaches directly to the next
+ * token with no space between them.
+ */
 @Immutable
 data class LrcWord(
     val timeMs: Long,
     val text: String,
     val endMs: Long? = null,
+    val joinsNext: Boolean = false,
 )
 
 /**
