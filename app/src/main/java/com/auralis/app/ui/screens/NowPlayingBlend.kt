@@ -25,6 +25,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -885,6 +886,8 @@ fun BlendNowPlayingScreen(
  * so one image shrinks into the top-left thumbnail with no cross-fade and no second bitmap. The melt
  * mask fades out with the morph, leaving a clean rounded square, and the art is never alpha'd away.
  */
+val LocalMiniPlayerArtBounds = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.geometry.Rect?> { null }
+
 @Composable
 private fun BlendArtwork(
     track: Track,
@@ -912,18 +915,49 @@ private fun BlendArtwork(
     // [thumb]-square, so the shrink still ends exactly on the compact thumbnail.
     val targetScaleX = if (sidePx > 0f) (thumbPx / sidePx).coerceIn(0f, 1f) else 1f
     val targetScaleY = if (artHeightPx > 0f) (thumbPx / artHeightPx).coerceIn(0f, 1f) else 1f
-    val artScaleX = lerp(collapsedScale, targetScaleX, morph)
-    val artScaleY = lerp(collapsedScale, targetScaleY, morph)
+    val baseScaleX = lerp(collapsedScale, targetScaleX, morph)
+    val baseScaleY = lerp(collapsedScale, targetScaleY, morph)
     // Centred when the art is the smaller compact square; the shared clock moves it to the corner.
     val startX = sidePx * (1f - collapsedScale) / 2f
-    val tx = lerp(startX, with(density) { leftInset.toPx() }, morph)
-    val ty = lerp(0f, with(density) { topInset.toPx() }, morph)
-    // The clip is applied in the layer's own (unscaled) space, so undo the scale to keep the
-    // on-screen corner at 10 dp once the thumbnail has fully formed.
-    val cornerLocal = with(density) {
-        (10.dp.toPx() * morph / artScaleX.coerceAtLeast(0.0001f)).toDp()
+    val baseTx = lerp(startX, with(density) { leftInset.toPx() }, morph)
+    val baseTy = lerp(0f, with(density) { topInset.toPx() }, morph)
+    val baseCornerPx = with(density) { 10.dp.toPx() * morph }
+
+    // Hero expansion from the mini-player artwork bounds when opening Now Playing.
+    val originBounds = LocalMiniPlayerArtBounds.current
+    val reduceMotion = com.auralis.app.ui.glass.rememberReduceMotion()
+    val heroExpand = remember {
+        Animatable(if (originBounds != null && !reduceMotion && sidePx > 0f && artHeightPx > 0f) 0f else 1f)
     }
-    val melt = (1f - morph).coerceIn(0f, 1f)
+    LaunchedEffect(Unit) {
+        if (heroExpand.value < 1f) {
+            heroExpand.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 280f))
+        }
+    }
+    val expandT = heroExpand.value
+    val artScaleX: Float
+    val artScaleY: Float
+    val tx: Float
+    val ty: Float
+    val cornerLocal: Dp
+    if (expandT < 0.999f && originBounds != null && sidePx > 0f && artHeightPx > 0f) {
+        val originScaleX = (originBounds.width / sidePx).coerceIn(0.05f, 1f)
+        val originScaleY = (originBounds.height / artHeightPx).coerceIn(0.05f, 1f)
+        artScaleX = lerp(originScaleX, baseScaleX, expandT)
+        artScaleY = lerp(originScaleY, baseScaleY, expandT)
+        tx = lerp(originBounds.left, baseTx, expandT)
+        ty = lerp(originBounds.top, baseTy, expandT)
+        val originCornerPx = with(density) { 12.dp.toPx() }
+        val activeCornerPx = lerp(originCornerPx, baseCornerPx, expandT)
+        cornerLocal = with(density) { (activeCornerPx / artScaleX.coerceAtLeast(0.0001f)).toDp() }
+    } else {
+        artScaleX = baseScaleX
+        artScaleY = baseScaleY
+        tx = baseTx
+        ty = baseTy
+        cornerLocal = with(density) { (baseCornerPx / artScaleX.coerceAtLeast(0.0001f)).toDp() }
+    }
+    val melt = ((1f - morph) * expandT).coerceIn(0f, 1f)
 
     var artworkDrag by remember(track.id) { mutableFloatStateOf(0f) }
     val openThreshold = with(density) { 72.dp.toPx() }
@@ -943,7 +977,7 @@ private fun BlendArtwork(
                 // offscreen pass is dropped the moment the fade is gone.
                 compositingStrategy =
                     if (melt > 0.002f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                if (morph > 0.001f) {
+                if (morph > 0.001f || expandT < 0.999f) {
                     shape = RoundedCornerShape(cornerLocal)
                     clip = true
                 }

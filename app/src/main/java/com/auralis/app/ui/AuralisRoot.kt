@@ -578,6 +578,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
             val lastOpenTrack = remember { mutableStateOf(currentTrack) }
             if (currentTrack != null) lastOpenTrack.value = currentTrack
             val activePlayerTrack = currentTrack ?: lastOpenTrack.value
+            var miniArtBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
 
             Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
                     // the wallpaper and every page are recorded into ONE layer carrying an
@@ -1023,6 +1024,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                         onExpand = { if (dockStyle == DockStyle.GLASS) dockScroll.expand() },
                         showSettingsBadge = updateState.available != null,
                         artworkUri = playbackState.artworkUri,
+                        onMiniArtBounds = { miniArtBounds = it },
                     )
                 }
 
@@ -1113,7 +1115,10 @@ fun AuralisRoot(viewModel: AppViewModel) {
                 },
             ) {
                 val playerTrack = activePlayerTrack ?: return@AnimatedVisibility
-                CompositionLocalProvider(LocalAppBackdrop provides null) {
+                CompositionLocalProvider(
+                    LocalAppBackdrop provides null,
+                    com.auralis.app.ui.screens.LocalMiniPlayerArtBounds provides miniArtBounds,
+                ) {
                     NowPlayingScreen(
                         track = playerTrack,
                         queue = queuedTracks,

@@ -26,7 +26,13 @@ fun defaultLyricsFontFamily(choice: LyricsFontChoice): FontFamily {
 
 fun createAndroidLyricsFontResolver(): (LyricsFontChoice) -> FontFamily {
     val map = mapOf(
-        LyricsFontChoice.SF_PRO_DISPLAY to FontFamily(Font(R.font.inter, FontWeight.Bold)),
+        LyricsFontChoice.SF_PRO_DISPLAY to FontFamily(
+            Font(R.font.manrope_bold, FontWeight.Medium),
+            Font(R.font.manrope_bold, FontWeight.SemiBold),
+            Font(R.font.manrope_bold, FontWeight.Bold),
+            Font(R.font.manrope_extrabold, FontWeight.ExtraBold),
+            Font(R.font.manrope_extrabold, FontWeight.Black),
+        ),
         LyricsFontChoice.INTER to FontFamily(Font(R.font.inter)),
         LyricsFontChoice.JETBRAINS_MONO to FontFamily(Font(R.font.jetbrains_mono)),
         LyricsFontChoice.PAPYRUS to FontFamily(Font(R.font.papyrus)),

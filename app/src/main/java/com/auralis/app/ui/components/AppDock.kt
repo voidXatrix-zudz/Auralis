@@ -68,7 +68,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -311,6 +314,7 @@ fun AppDock(
     /** Draws a small accent dot on the Settings slot while a release update is available. */
     showSettingsBadge: Boolean = false,
     artworkUri: Any? = null,
+    onMiniArtBounds: (Rect) -> Unit = {},
 ) {
     val glass = LocalDockGlassStyle.current
     if (style == DockStyle.GLASS) {
@@ -328,6 +332,7 @@ fun AppDock(
             onExpand = onExpand,
             glass = glass,
             artworkUri = artworkUri,
+            onMiniArtBounds = onMiniArtBounds,
         )
         return
     }
@@ -420,6 +425,7 @@ fun AppDock(
                 nextAlpha = nextAlpha,
                 nextProgress = (p * 2f).coerceIn(0f, 1f),
                 artworkUri = artworkUri,
+                onArtBounds = onMiniArtBounds,
             )
         },
     ) { measurables, constraints ->
@@ -779,6 +785,7 @@ private fun DockMiniPill(
     nextAlpha: Float,
     nextProgress: Float,
     artworkUri: Any? = null,
+    onArtBounds: (Rect) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
@@ -803,27 +810,22 @@ private fun DockMiniPill(
     ) {
         if (track == null) return@Box
 
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val artSize = if (isGlass) DockDimens.MiniArtSize else 44.dp
-            // Keep the artwork inset concentric with the 50% semicircular pill end.
-            val concentricInset = ((maxHeight - artSize) / 2).coerceAtLeast(4.dp)
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = concentricInset,
-                        end = if (isGlass) DockDimens.MiniPadding else 8.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ArtworkImage(
-                    track = track,
-                    modifier = Modifier.size(artSize),
-                    shape = CircleShape,
-                    artUri = artworkUri,
-                    neutralPlaceholder = true,
-                    requestSizePx = DockDimens.MiniArtRequestPx,
-                )
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = if (isGlass) DockDimens.MiniPadding else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ArtworkImage(
+                track = track,
+                modifier = Modifier
+                    .size(if (isGlass) DockDimens.MiniArtSize else 44.dp)
+                    .onGloballyPositioned { coords -> onArtBounds(coords.boundsInRoot()) },
+                shape = RoundedCornerShape(12.dp),
+                artUri = artworkUri,
+                neutralPlaceholder = true,
+                requestSizePx = DockDimens.MiniArtRequestPx,
+            )
             Column(
                 Modifier
                     .weight(1f)
@@ -868,7 +870,6 @@ private fun DockMiniPill(
                         onClick = onNext,
                     )
                 }
-            }
             }
         }
     }
@@ -1043,6 +1044,7 @@ private fun GlassDock(
     onExpand: () -> Unit,
     glass: DockGlassStyle,
     artworkUri: Any? = null,
+    onMiniArtBounds: (Rect) -> Unit = {},
 ) {
     val p = progress().coerceIn(0f, 1f)
     val dockHeight = DockMetrics.glassHeight(hasTrack, p)
@@ -1107,6 +1109,7 @@ private fun GlassDock(
                 nextAlpha = (1f - p * 1.6f).coerceIn(0f, 1f),
                 nextProgress = (p * 2f).coerceIn(0f, 1f),
                 artworkUri = artworkUri,
+                onArtBounds = onMiniArtBounds,
             )
         },
     ) { measurables, constraints ->
