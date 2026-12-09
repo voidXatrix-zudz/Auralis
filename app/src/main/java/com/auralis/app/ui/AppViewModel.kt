@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.auralis.app.AppContainer
+import com.auralis.app.data.provider.jiosaavn.toTrack
+import com.auralis.app.data.provider.jiosaavn.jioSaavnMaxKbps
 import com.auralis.app.data.db.PlayEventEntity
 import com.auralis.app.data.db.PlaylistEntity
 import com.auralis.app.data.db.PlaylistEntryEntity
@@ -35,6 +37,8 @@ import com.auralis.app.data.youtube.YOUTUBE_TRACK_PREFIX
 import com.auralis.app.data.youtube.YtCard
 import com.auralis.app.data.youtube.YtPlaylist
 import com.auralis.app.data.youtube.YtSong
+import com.auralis.app.data.youtube.fallbackThumbnailUrl
+import com.auralis.app.data.youtube.normalizeArtworkUrl
 import com.auralis.app.data.youtube.YouTubeAuth
 import com.auralis.app.data.youtube.YouTubeLoadResult
 import com.auralis.app.data.youtube.SessionClearRules
@@ -489,6 +493,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val _youtubePlaylists = MutableStateFlow<List<com.auralis.app.data.youtube.YtPlaylist>>(emptyList())
     val youtubePlaylists = _youtubePlaylists.asStateFlow()
+    private val _youtubeFollowedArtists = MutableStateFlow<List<com.auralis.app.ui.glass.LibraryArtist>>(emptyList())
+    val youtubeFollowedArtists = _youtubeFollowedArtists.asStateFlow()
     /** Live-sync engine snapshot: drives the Liked Songs indicator and the Settings status row. */
     val liveSyncUi: StateFlow<com.auralis.app.data.youtube.LiveSyncUiState> = container.liveSync.ui
     /** The currently open YouTube playlist/album detail page. */
@@ -553,9 +559,20 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     private var resumeInFlight = false
     private val youtubeQuery = MutableStateFlow("")
     private val youtubeRequest = MutableStateFlow(0)
-    private var remoteQueueEpoch = 0
+    private var remoteQueueEpoch = 0L
+    private var jioSaavnPlayJob: Job? = null
+    private var tapStreamWarmJob: Job? = null
+    private var tapStreamWarmGeneration = 0L
+    private var radioSeedJob: Job? = null
+    private var activeRadioSeedVideoId: String? = null
+    private val jioVideoMappings = mutableMapOf<String, String>()
+    private val jioMetadataResolvedIds = mutableSetOf<String>()
+    private val jioMetadataJobs = mutableMapOf<String, Job>()
+    private val radioPlayedKeys = mutableSetOf<String>()
+    private var lastObservedRadioTrackId: String? = null
     private var refillJob: Job? = null
     private var refillKey: String? = null
+    private val streamPrefetchJobs = mutableMapOf<String, Job>()
     private var radioSeedingTrackId: String? = null
     private val prefetchedStreamIds = mutableSetOf<String>()
     /** Track ids we have already tried to upgrade to real album art. */
@@ -737,6 +754,14 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 .collect { refreshYouTubeSessionIfStale() }
         }
 
+        // Pre-warm the JioSaavn API and CDN the first time the source is enabled.
+        viewModelScope.launch {
+            settings.map { it.jioSaavnEnabled }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect { container.jioSaavn.warmUp() }
+        }
+
         // Clerk hand-off: the first time a Clerk (Google) user signs in, turn the YouTube Music
         // integration on and offer a one-time "Connect YouTube Music" prompt carrying their email.
         viewModelScope.launch {
@@ -869,6 +894,20 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         // Keep the next queue entries warm whenever the queue/current item changes. Stream, metadata
         // and square artwork preparation run off the playback path; none delays the current song.
         viewModelScope.launch {
+            container.playback.state.collect { state ->
+                val currentId = state.trackId
+                val current = currentId?.let { _remoteTracks.value[it] }
+                val unresolved = current?.isRemote == true && state.isBuffering &&
+                    state.streamInfo.source == com.auralis.app.domain.model.StreamSource.UNKNOWN
+                if (unresolved && currentId != null) {
+                    _youtubeResolvingId.value = currentId
+                } else if (currentId == _youtubeResolvingId.value) {
+                    _youtubeResolvingId.value = null
+                }
+            }
+        }
+
+        viewModelScope.launch {
             container.playback.state
                 .map { state -> state.upNextIds.filterNot { it == state.trackId }.take(REMOTE_PREFETCH_COUNT) }
                 .distinctUntilChanged()
@@ -880,13 +919,11 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 }
         }
 
-        // ONE search pipeline: 300 ms debounce + flatMapLatest cancels the previous query as soon
-        // as the user types again. The repository's LRU makes a repeated prefix instant.
         viewModelScope.launch {
             combine(
                 youtubeQuery,
                 youtubeRequest,
-                settings.map { it.youtubeIntegration },
+                settings.map { it.youtubeIntegration || it.jioSaavnEnabled },
             ) { query, request, integrationEnabled -> Triple(query, request, integrationEnabled) }
                 .distinctUntilChanged()
                 .flatMapLatest { (query, _, integrationEnabled) ->
@@ -898,8 +935,9 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                             // integration cancels both the delay and any in-flight request at once.
                             delay(SEARCH_DEBOUNCE_MS)
                             val startedAt = System.currentTimeMillis()
+                            if (settings.value.jioSaavnEnabled) container.jioSaavn.warmUp()
                             emit(YouTubeSearchUiState(query = query, loading = true))
-                            var songs = container.youtube.search(query)
+                            var songs = container.youtubeMusicProvider.search(query, 20)
                             if (songs.isEmpty()) {
                                 // A single corrective call, only when the literal query found nothing.
                                 val suggestion = runCatching {
@@ -907,7 +945,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                                         .firstOrNull { it.isNotBlank() && !it.equals(query, true) }
                                 }.getOrNull()
                                 if (suggestion != null) {
-                                    val corrected = runCatching { container.youtube.search(suggestion) }
+                                    val corrected = runCatching { container.youtubeMusicProvider.search(suggestion, 20) }
                                         .getOrDefault(emptyList())
                                     if (corrected.isNotEmpty()) songs = corrected
                                 }
@@ -938,13 +976,26 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.playback.state.collect { state ->
                 val currentId = state.trackId ?: return@collect
-                if (!currentId.startsWith(YOUTUBE_TRACK_PREFIX)) return@collect
                 val current = _remoteTracks.value[currentId] ?: return@collect
-                val videoId = current.remoteId ?: return@collect
+                if (currentId != lastObservedRadioTrackId) {
+                    lastObservedRadioTrackId = currentId
+                    if (current.isRemote && currentId.startsWith(YOUTUBE_TRACK_PREFIX)) enrichTrackWithJioMetadata(current)
+                    if (state.context?.isRadio == true) radioPlayedKeys += radioSongKey(current)
+                }
+                if (state.context?.isRadio != true) return@collect
+                val jioTrack = currentId.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX)
+                if (!jioTrack && !currentId.startsWith(YOUTUBE_TRACK_PREFIX)) return@collect
+                if (!settings.value.youtubeIntegration && !settings.value.jioSaavnEnabled) return@collect
+                val videoId = when {
+                    jioTrack -> jioVideoMappings[current.remoteId.orEmpty()]
+                        ?: activeRadioSeedVideoId
+                        ?: state.queueIds.lastOrNull { it.startsWith(YOUTUBE_TRACK_PREFIX) }
+                            ?.removePrefix(YOUTUBE_TRACK_PREFIX)
+                    else -> current.remoteId
+                } ?: return@collect
                 // Autoplay is the YouTube integration's recommendation stream. It is appended only
                 // after the list the user started from is exhausted, so Next can never jump into a
                 // recommendation while context songs remain.
-                if (!settings.value.youtubeIntegration) return@collect
                 val context = state.context
                 val contextHasAhead = context != null && !context.isRadio &&
                     state.contextIds.isNotEmpty() && state.currentIndex < state.contextIds.lastIndex
@@ -960,8 +1011,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 val key = "$currentId:$remoteAhead"
                 if (refillKey == key) return@collect
                 refillKey = key
+                val epoch = remoteQueueEpoch
                 refillJob = viewModelScope.launch {
                     try {
+                        if (epoch != remoteQueueEpoch) return@launch
                         val queueIds = container.playback.state.value.queueIds
                         val existing = queueIds.toSet()
                         val seenVideoIds = queueIds.asSequence()
@@ -975,13 +1028,18 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                             .asSequence()
                             .map { it.toTrack() }
                             .filter { it.id != currentId && it.id !in existing }
-                            .distinctBy { it.id }
+                            .filter { radioSongKey(it) !in radioPlayedKeys }
+                            .distinctBy(::radioSongKey)
                             .take(RADIO_REFILL_SIZE)
                             .toList()
+                        if (epoch != remoteQueueEpoch) return@launch
                         if (additions.isNotEmpty()) {
+                            additions.forEach { radioPlayedKeys += radioSongKey(it) }
                             _remoteTracks.update { known -> known + additions.associateBy { it.id } }
                             container.playback.addAutoplay(additions)
-                            AppLog.i("YouTube", "Radio refilled with ${additions.size} tracks")
+                            AppLog.i("YouTube", "Radio refilled with ${additions.size} tracks from ${current.title}")
+                            prefetchRemoteTracks(additions.take(REMOTE_PREFETCH_COUNT))
+                            prefetchRemoteStream(additions.firstOrNull()?.id)
                         }
                     } catch (cancel: CancellationException) {
                         throw cancel
@@ -1385,6 +1443,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }
         val generation = ++youtubeSyncGeneration
         youtubeSyncJob = viewModelScope.launch {
+            _youtubeFollowedArtists.value = emptyList()
             // Paint the last known playlists from Room before any network work starts, so a
             // reopened app shows the library immediately instead of an empty screen.
             hydrateCachedPlaylists()
@@ -1434,6 +1493,21 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                         // Keep whatever was already shown; the row explains why it may be stale.
                         _youtubeLibraryError.value = "Couldn't refresh playlists"
                     }
+                }
+                val followedArtists = try {
+                    container.youtube.likedArtists()
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    AppLog.w("YouTube", "Followed artists refresh failed", error)
+                    emptyList()
+                }
+                _youtubeFollowedArtists.value = followedArtists.map { artist ->
+                    com.auralis.app.ui.glass.LibraryArtist(
+                        name = artist.name,
+                        browseId = artist.browseId,
+                        imageUrl = artist.thumbnailUrl,
+                    )
                 }
                 if (!youTubeSignedIn()) return@launch
                 // 3) Liked songs, quietly (no "Synced N liked songs" toast on every launch).
@@ -1563,6 +1637,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun playYouTubePlaylist(shuffle: Boolean = false) {
         val tracks = _ytPlaylist.value.tracks
         if (tracks.isEmpty()) return
+        prepareQueueReplacement(tracks.mapTo(HashSet()) { it.id })
         _remoteTracks.update { known -> known + tracks.associateBy { it.id } }
         val context = PlaybackContext.playlist(
             id = _ytPlaylist.value.id?.hashCode()?.toLong() ?: 0L,
@@ -1594,8 +1669,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
 
     /** The small play button on a playlist card: fetch (cache-first) and start the first song. */
     fun playYouTubePlaylistCard(playlist: YtPlaylist) {
+        val epoch = prepareQueueReplacement()
         viewModelScope.launch {
             val result = container.youtube.playlistSongs(playlist.id)
+            if (epoch != remoteQueueEpoch) return@launch
             val tracks = (result as? YouTubeLoadResult.Success)?.value.orEmpty().map { it.toTrack() }
             if (tracks.isEmpty()) {
                 _messages.trySend("Couldn't play “${playlist.title}”")
@@ -2749,32 +2826,42 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun playYouTubeTrackFrom(
         track: Track,
         list: List<Track>,
-        context: PlaybackContext = PlaybackContext.radio("Search"),
+        context: PlaybackContext = PlaybackContext.Local,
     ) {
         // Start the end-to-end latency clock; PlaybackService logs resolved/ready/audible against it.
-        com.auralis.app.playback.PlaybackTiming.markTap()
         // `playbackStart` never substitutes the list's first song for a missing tap; the tapped song
         // plays on its own instead. That was the old index-0 bug on a stale/mismatched list.
         val start = playbackStart(track, list)
         if (!start.found) AppLog.w("Playback", "Tapped YouTube song was missing from the queue; playing it alone")
+        val epoch = prepareQueueReplacement(start.queue.mapTo(HashSet()) { it.id })
+        com.auralis.app.playback.PlaybackTiming.markTap()
+        if (settings.value.jioSaavnEnabled && settings.value.jioSaavnFirst) warmJioSaavn(track, warmYouTubeIfMissing = true)
         _remoteTracks.update { known -> known + start.queue.filter { it.isRemote }.associateBy { it.id } }
         container.playback.play(start.queue, start.index, context)
+        if (context.isRadio && start.queue.size == 1 && start.queue.single().id.startsWith(YOUTUBE_TRACK_PREFIX)) {
+            start.queue.single().remoteId?.let { seedYouTubeRadio(start.queue.single(), it, epoch) }
+        }
         _youtubeResolvingId.value = track.id
         prefetchRemoteTracks(start.queue.drop(start.index + 1).take(REMOTE_PREFETCH_COUNT))
-        viewModelScope.launch {
+        val warmGeneration = ++tapStreamWarmGeneration
+        tapStreamWarmJob = viewModelScope.launch {
             try {
                 // Fill metadata/art independently of stream resolution, so art and lyrics can be
                 // ready while the first audio URL is still being resolved.
                 backfillTrackMetadata(track)
                 ensureArtwork(track.id)
-                track.remoteId?.let { container.youtube.resolveStream(it) }
+                if (!settings.value.jioSaavnEnabled || !settings.value.jioSaavnFirst) {
+                    track.remoteId?.let { container.youtube.resolveStream(it) }
+                }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
                 AppLog.w("YouTube", "Could not resolve ${track.id}", error)
                 _messages.trySend("Couldn't play this YouTube song: ${error.localizedMessage ?: "stream unavailable"}")
             } finally {
-                if (_youtubeResolvingId.value == track.id) _youtubeResolvingId.value = null
+                if (warmGeneration == tapStreamWarmGeneration && _youtubeResolvingId.value == track.id) {
+                    _youtubeResolvingId.value = null
+                }
             }
         }
     }
@@ -2860,6 +2947,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     )
 
     fun downloadTrack(track: Track) {
+        if (track.remoteProvider == com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID) {
+            _messages.trySend("JioSaavn downloads aren't supported by the current download flow")
+            return
+        }
         val videoId = track.remoteId ?: track.id.removePrefix(YOUTUBE_TRACK_PREFIX)
         if (videoId.isBlank()) return
         container.downloads.enqueue(track)
@@ -3032,8 +3123,13 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         if (!start.found) {
             AppLog.w("Playback", "Tapped track was not in the supplied queue; playing it alone")
         }
+        val epoch = prepareQueueReplacement(start.queue.mapTo(HashSet()) { it.id })
         _remoteTracks.update { known -> known + start.queue.filter { it.isRemote }.associateBy { it.id } }
         container.playback.play(start.queue, start.index, context)
+        val current = start.queue.getOrNull(start.index)
+        if (context.isRadio && start.queue.size == 1 && current?.id?.startsWith(YOUTUBE_TRACK_PREFIX) == true) {
+            current.remoteId?.let { seedYouTubeRadio(current, it, epoch) }
+        }
     }
 
     /**
@@ -3046,27 +3142,36 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
      * in the same frame; PlaybackService resolves the signed URL on its background loader thread.
      */
     fun playYouTube(track: Track) {
+        if (track.remoteProvider == com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID) {
+            playJioSaavn(track)
+            return
+        }
         val videoId = track.remoteId ?: return
         // A tap on a result is also a completed search: remember the term even if the deep-link
         // was reached without a keyboard submit.
         _youtubeSearch.value.query.takeIf { it.isNotBlank() }?.let(::recordSearch)
         val startedAt = System.currentTimeMillis()
+        prepareQueueReplacement(setOf(track.id))
         tapStartedAt = startedAt
         tapTrackId = track.id
         _remoteTracks.update { it + (track.id to track) }
+        com.auralis.app.playback.PlaybackTiming.markTap()
+        if (settings.value.jioSaavnEnabled && settings.value.jioSaavnFirst) warmJioSaavn(track, warmYouTubeIfMissing = true)
 
-        remoteQueueEpoch++
         val epoch = remoteQueueEpoch
         // The first automix fetch is the seeding call; do not let the refill watcher duplicate it.
-        refillJob?.cancel()
         radioSeedingTrackId = track.id
+        activeRadioSeedVideoId = videoId
         container.playback.play(listOf(track), 0, PlaybackContext.radio("Radio"))
         _youtubeResolvingId.value = track.id
 
         // Warm the exact URL the player will open; the resolver de-duplicates the in-flight work.
-        viewModelScope.launch {
+        val warmGeneration = ++tapStreamWarmGeneration
+        tapStreamWarmJob = viewModelScope.launch {
             try {
-                container.youtube.resolveStream(videoId)
+                if (!settings.value.jioSaavnEnabled || !settings.value.jioSaavnFirst) {
+                    container.youtube.resolveStream(videoId)
+                }
                 AppLog.i("Timing", "tap -> URL ${System.currentTimeMillis() - startedAt} ms")
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -3074,32 +3179,245 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 AppLog.e("YouTube", "Could not resolve the tapped song", error)
                 _messages.trySend("Couldn't play this YouTube song: ${error.localizedMessage ?: "stream unavailable"}")
             } finally {
-                if (_youtubeResolvingId.value == track.id) _youtubeResolvingId.value = null
+                if (warmGeneration == tapStreamWarmGeneration && _youtubeResolvingId.value == track.id) {
+                    _youtubeResolvingId.value = null
+                }
             }
         }
 
-        // The InnerTube "next" automix supplies 10-15 similar tracks after the current one.
-        viewModelScope.launch {
+        seedYouTubeRadio(track, videoId, epoch)
+    }
+
+    fun playJioSaavn(track: Track) {
+        val id = track.remoteId ?: track.id.removePrefix(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX)
+        if (id.isBlank()) return
+        val epoch = prepareQueueReplacement(setOf(track.id))
+        radioSeedingTrackId = track.id
+        radioPlayedKeys.clear()
+        radioPlayedKeys += radioSongKey(track)
+        _youtubeResolvingId.value = track.id
+        val warmGeneration = tapStreamWarmGeneration
+        jioSaavnPlayJob = viewModelScope.launch {
             try {
-                val radio = container.youtube.radio(videoId)
+                val stream = withTimeoutOrNull(3_000L) {
+                    container.jioSaavn.cachedTrack(id)?.let { container.jioSaavn.resolveStreamInfo(it, jioMaxKbps()) }
+                }
+                if (stream == null) AppLog.w("JioSaavn", "JioSaavn resolve unavailable; playback service will use YouTube fallback")
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                AppLog.w("JioSaavn", "Resolve or fallback failed")
+            } finally {
+                if (warmGeneration == tapStreamWarmGeneration && _youtubeResolvingId.value == track.id) {
+                    _youtubeResolvingId.value = null
+                }
+            }
+        }
+        _remoteTracks.update { it + (track.id to track) }
+        container.playback.play(listOf(track), 0, PlaybackContext.radio("Search"))
+        seedJioSaavnRadio(track, id, epoch)
+    }
+
+    private fun seedYouTubeRadio(track: Track, videoId: String, epoch: Long) {
+        radioSeedJob?.cancel()
+        radioSeedingTrackId = track.id
+        activeRadioSeedVideoId = videoId
+        radioPlayedKeys.clear()
+        radioPlayedKeys += radioSongKey(track)
+        AppLog.i("YouTube", "Radio seed: own video ID for ${track.title}")
+        radioSeedJob = viewModelScope.launch {
+            try {
                 if (epoch != remoteQueueEpoch) return@launch
-                val additions = radio.asSequence()
-                    .filter { it.videoId != videoId }
-                    .map { it.toTrack() }
-                    .distinctBy { it.id }
-                    .take(RADIO_INITIAL_SIZE)
-                    .toList()
-                if (additions.isEmpty()) return@launch
-                _remoteTracks.update { known -> known + additions.associateBy { it.id } }
-                container.playback.addAutoplay(additions)
-                AppLog.i("YouTube", "Queued ${additions.size} radio tracks")
-                prefetchRemoteStream(additions.firstOrNull()?.id)
+                val firstPage = withTimeoutOrNull(RADIO_LOOKUP_TIMEOUT_MS) { container.youtube.radio(videoId) }.orEmpty()
+                if (epoch != remoteQueueEpoch) return@launch
+                appendRadioSongs(track, firstPage, epoch, "YouTube radio")
+                topUpRadio(track, videoId, firstPage, epoch)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Throwable) {
                 AppLog.w("YouTube", "Radio lookup failed", error)
             } finally {
-                if (radioSeedingTrackId == track.id) radioSeedingTrackId = null
+                if (epoch == remoteQueueEpoch && radioSeedingTrackId == track.id) radioSeedingTrackId = null
+            }
+        }
+    }
+
+    private fun seedJioSaavnRadio(track: Track, jioId: String, epoch: Long) {
+        radioSeedJob?.cancel()
+        radioSeedingTrackId = track.id
+        radioSeedJob = viewModelScope.launch {
+            try {
+                if (epoch != remoteQueueEpoch) return@launch
+                val matched = withTimeoutOrNull(JIO_VIDEO_MATCH_TIMEOUT_MS) {
+                    container.youtube.search("${track.title} ${track.artist}")
+                        .firstOrNull { song ->
+                            com.auralis.app.data.provider.jiosaavn.JioSaavnProvider
+                                .matchesYouTubeTrack(track, song.toTrack())
+                        }
+                }
+                if (epoch != remoteQueueEpoch) return@launch
+                val songs = mutableListOf<YtSong>()
+                if (matched != null) {
+                    jioVideoMappings[jioId] = matched.videoId
+                    activeRadioSeedVideoId = matched.videoId
+                    _remoteTracks.update { known ->
+                        val current = known[track.id] ?: track
+                        known + (track.id to current.copy(
+                            artistBrowseId = matched.artistId ?: current.artistBrowseId,
+                            youtubeArtworkUrl = (matched.thumbnailUrl ?: matched.thumbnail)
+                                ?.let(::normalizeArtworkUrl)
+                                ?: fallbackThumbnailUrl(matched.videoId),
+                        ))
+                    }
+                    AppLog.i("YouTube", "Radio seed: JioSaavn track matched via YouTube search for ${track.title}")
+                    val radioSongs = withTimeoutOrNull(RADIO_LOOKUP_TIMEOUT_MS) {
+                        container.youtube.radio(matched.videoId)
+                    }.orEmpty()
+                    if (epoch != remoteQueueEpoch) return@launch
+                    songs += radioSongs
+                    appendRadioSongs(track, songs, epoch, "YouTube radio")
+                } else {
+                    AppLog.i("YouTube", "JioSaavn radio mapping unavailable after 2 seconds; using artist search")
+                }
+                if (matched == null) {
+                    val artistSongs = withTimeoutOrNull(RADIO_SEARCH_TIMEOUT_MS) {
+                        container.youtube.search(track.artist.ifBlank { track.title })
+                    }.orEmpty()
+                    if (epoch != remoteQueueEpoch) return@launch
+                    val seed = artistSongs.firstOrNull { radioSongKey(it.toTrack()) != radioSongKey(track) }
+                    activeRadioSeedVideoId = seed?.videoId
+                    AppLog.i("YouTube", "Radio seed: artist fallback for ${track.title}")
+                    if (epoch != remoteQueueEpoch) return@launch
+                    appendRadioSongs(track, artistSongs, epoch, "YouTube artist fallback")
+                    seed?.let { topUpRadio(track, it.videoId, artistSongs, epoch) }
+                }
+                if (epoch != remoteQueueEpoch) return@launch
+                if (matched != null) topUpRadio(track, matched.videoId, songs, epoch)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                AppLog.w("YouTube", "JioSaavn radio seed failed", error)
+            } finally {
+                if (epoch == remoteQueueEpoch && radioSeedingTrackId == track.id) radioSeedingTrackId = null
+            }
+        }
+    }
+
+    private suspend fun topUpRadio(track: Track, seedVideoId: String, priorSongs: List<YtSong>, epoch: Long) {
+        if (epoch != remoteQueueEpoch || remainingInitialRadioSlots(track) <= 0) return
+        val seen = priorSongs.mapTo(HashSet()) { it.videoId }
+        val next = withTimeoutOrNull(RADIO_LOOKUP_TIMEOUT_MS) {
+            container.youtube.radioNext(seedVideoId, priorSongs.lastOrNull()?.videoId, seen)
+        }.orEmpty()
+        if (epoch != remoteQueueEpoch) return
+        appendRadioSongs(track, next, epoch, "YouTube radio continuation")
+        if (remainingInitialRadioSlots(track) < RADIO_MINIMUM_REMAINING_SLOTS || track.artist.isBlank()) return
+        val artistSongs = withTimeoutOrNull(RADIO_SEARCH_TIMEOUT_MS) { container.youtube.search(track.artist) }.orEmpty()
+        if (epoch == remoteQueueEpoch) appendRadioSongs(track, artistSongs, epoch, "YouTube artist fallback")
+    }
+
+    private fun remainingInitialRadioSlots(current: Track): Int {
+        val state = container.playback.state.value
+        val queuedYouTube = state.queueIds.count { it.startsWith(YOUTUBE_TRACK_PREFIX) }
+        val currentIsYouTube = current.id.startsWith(YOUTUBE_TRACK_PREFIX)
+        return (RADIO_INITIAL_SIZE - (queuedYouTube - if (currentIsYouTube) 1 else 0)).coerceAtLeast(0)
+    }
+
+    private fun appendRadioSongs(current: Track, songs: List<YtSong>, epoch: Long, source: String) {
+        if (epoch != remoteQueueEpoch) return
+        val queueIds = container.playback.state.value.queueIds.toSet()
+        val seenKeys = radioPlayedKeys.toMutableSet()
+        queueIds.mapNotNull(_remoteTracks.value::get).forEach { seenKeys += radioSongKey(it) }
+        val available = remainingInitialRadioSlots(current)
+        if (available == 0) return
+        val additions = songs.asSequence()
+            .map(YtSong::toTrack)
+            .filter { it.id !in queueIds && it.id != current.id }
+            .filter { radioSongKey(it) !in seenKeys }
+            .distinctBy(::radioSongKey)
+            .take(available)
+            .toList()
+        if (additions.isEmpty()) {
+            AppLog.w("YouTube", "$source returned no new tracks for ${current.title}")
+            return
+        }
+        additions.forEach { radioPlayedKeys += radioSongKey(it) }
+        _remoteTracks.update { known -> known + additions.associateBy { it.id } }
+        container.playback.addAutoplay(additions)
+        val queuedYouTube = container.playback.state.value.queueIds.count { it.startsWith(YOUTUBE_TRACK_PREFIX) }
+        val countExcludingCurrent = queuedYouTube - if (current.id.startsWith(YOUTUBE_TRACK_PREFIX)) 1 else 0
+        AppLog.i("YouTube", "$source queue size: $countExcludingCurrent tracks for ${current.title}")
+        prefetchRemoteTracks(additions.take(REMOTE_PREFETCH_COUNT))
+        prefetchRemoteStream(additions.firstOrNull()?.id)
+    }
+
+    private fun radioSongKey(track: Track): String {
+        fun normalize(value: String): String = value.lowercase()
+            .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+            .replace(Regex("\\b(feat\\.?|ft\\.?).*$"), " ")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim().replace(Regex("\\s+"), " ")
+        val title = normalize(track.title)
+        val artists = track.artist.split(Regex("[,/&]+"))
+            .map(::normalize).filter(String::isNotBlank).sorted().joinToString("|")
+        return if (title.isBlank() || artists.isBlank()) track.id else "$title|$artists"
+    }
+
+    private fun enrichTrackWithJioMetadata(track: Track) {
+        if (!settings.value.jioSaavnEnabled || !track.isRemote || !track.id.startsWith(YOUTUBE_TRACK_PREFIX) ||
+            track.id in jioMetadataResolvedIds || jioMetadataJobs[track.id]?.isActive == true
+        ) return
+        if (track.remoteId == null) return
+        jioMetadataJobs[track.id] = viewModelScope.launch {
+            try {
+                val candidate = container.jioSaavn.match(
+                    track.title,
+                    track.artist,
+                    (track.durationMs / 1_000L).takeIf { it > 0L }?.toInt(),
+                ) ?: run {
+                    jioMetadataResolvedIds += track.id
+                    return@launch
+                }
+                if (!container.jioSaavn.strictlyMatches(
+                        track.title,
+                        track.artist,
+                        (track.durationMs / 1_000L).takeIf { it > 0L }?.toInt(),
+                        candidate,
+                    )
+                ) return@launch
+                val metadata = candidate.toTrack()
+                jioMetadataResolvedIds += track.id
+                var updated: Track? = null
+                _remoteTracks.update { known ->
+                    val current = known[track.id] ?: track
+                    updated = current.copy(
+                        title = metadata.title.ifBlank { current.title },
+                        displayName = metadata.title.ifBlank { current.displayName },
+                        artist = metadata.artist.ifBlank { current.artist },
+                        albumArtist = metadata.albumArtist.ifBlank { current.albumArtist },
+                        album = metadata.album.ifBlank { current.album },
+                        year = metadata.year ?: current.year,
+                        artistBrowseId = current.artistBrowseId,
+                    )
+                    known + (track.id to updated!!)
+                }
+                updated?.let { value ->
+                    container.playback.updateMetadata(
+                        track.id,
+                        value.title.ifBlank { value.displayName },
+                        value.artist,
+                        value.album,
+                        value.artworkUrl,
+                        value.year,
+                    )
+                }
+                AppLog.i("JioSaavn", "Matched metadata for ${track.title}")
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                AppLog.w("JioSaavn", "Metadata match failed for ${track.title}", error)
+            } finally {
+                jioMetadataJobs.remove(track.id)
             }
         }
     }
@@ -3177,15 +3495,34 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Warm the most likely first tap without resolving several streams for each typed query. */
     private fun prefetchSearchResults(results: List<Track>) {
-        val track = results.firstOrNull() ?: return
-        val videoId = track.remoteId ?: return
         val current = settings.value
         if (!com.auralis.app.data.network.NetworkQuality.allowPrefetch(container.appContext, current)) return
+        if (current.jioSaavnEnabled && current.jioSaavnFirst) {
+            results.filter { it.isRemote && it.remoteId != null }
+                .take(JIO_SEARCH_PREFETCH_COUNT)
+                .forEachIndexed { index, track -> warmJioSaavn(track, warmYouTubeIfMissing = index == 0) }
+            return
+        }
+        val track = results.firstOrNull() ?: return
+        val videoId = track.remoteId ?: return
         if (track.id in prefetchedStreamIds) return
         if (prefetchedStreamIds.size >= PREFETCH_MEMORY_LIMIT) prefetchedStreamIds.clear()
         prefetchedStreamIds.add(track.id)
         val quality = com.auralis.app.data.network.NetworkQuality.effective(container.appContext, current)
         container.youtube.prefetchStream(videoId, quality)
+    }
+
+    private fun warmJioSaavn(track: Track, warmYouTubeIfMissing: Boolean) {
+        if (track.id in prefetchedStreamIds) return
+        if (prefetchedStreamIds.size >= PREFETCH_MEMORY_LIMIT) prefetchedStreamIds.clear()
+        prefetchedStreamIds.add(track.id)
+        val maxKbps = jioMaxKbps()
+        val quality = com.auralis.app.data.network.NetworkQuality.effective(container.appContext, settings.value)
+        rememberStreamPrefetch(track.id, viewModelScope.launch {
+            val song = container.jioSaavn.match(track.title, track.artist, (track.durationMs / 1_000L).toInt())
+            if (song != null) container.jioSaavn.resolveStreamInfo(song, maxKbps)
+            else if (warmYouTubeIfMissing) track.remoteId?.let { container.youtube.prefetchStream(it, quality) }
+        })
     }
 
     /**
@@ -3216,22 +3553,84 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    private fun jioMaxKbps() = jioSaavnMaxKbps(com.auralis.app.data.network.NetworkQuality.effective(container.appContext, settings.value))
+
     private fun prefetchRemoteStream(trackId: String?) {
         if (trackId == null) return
         val track = _remoteTracks.value[trackId] ?: return
+        val current = settings.value
+        if (!com.auralis.app.data.network.NetworkQuality.allowPrefetch(container.appContext, current)) return
+        if (track.remoteProvider == com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID) {
+            if (!prefetchedStreamIds.add(trackId)) return
+            rememberStreamPrefetch(trackId, viewModelScope.launch {
+                container.jioSaavn.cachedTrack(track.remoteId.orEmpty())?.let { container.jioSaavn.resolveStreamInfo(it, jioMaxKbps()) }
+            })
+            return
+        }
+        if (current.jioSaavnEnabled && current.jioSaavnFirst) {
+            if (!prefetchedStreamIds.add(trackId)) return
+            rememberStreamPrefetch(trackId, viewModelScope.launch {
+                container.jioSaavn.match(track.title, track.artist, (track.durationMs / 1000L).toInt())
+                    ?.let { container.jioSaavn.resolveStreamInfo(it, jioMaxKbps()) }
+            })
+            return
+        }
         val videoId = track.remoteId ?: return
         if (!prefetchedStreamIds.add(trackId)) return
         if (prefetchedStreamIds.size > PREFETCH_MEMORY_LIMIT) prefetchedStreamIds.clear()
         // Data saver stops prefetching on cellular; the stream still resolves just in time.
-        val current = settings.value
-        if (!com.auralis.app.data.network.NetworkQuality.allowPrefetch(container.appContext, current)) return
         val quality = com.auralis.app.data.network.NetworkQuality.effective(container.appContext, current)
-        container.youtube.prefetchStream(videoId, quality)
+        rememberStreamPrefetch(trackId, container.youtube.prefetchStream(videoId, quality))
+    }
+
+    private fun rememberStreamPrefetch(trackId: String, job: Job) {
+        streamPrefetchJobs[trackId] = job
+        while (streamPrefetchJobs.size > PREFETCH_MEMORY_LIMIT) {
+            val oldest = streamPrefetchJobs.keys.firstOrNull() ?: return
+            streamPrefetchJobs.remove(oldest)?.cancel()
+            prefetchedStreamIds.remove(oldest)
+        }
+    }
+
+    private fun cancelTapStreamWarmJob() {
+        tapStreamWarmGeneration++
+        tapStreamWarmJob?.cancel()
+        tapStreamWarmJob = null
+        _youtubeResolvingId.value = null
+    }
+
+    private fun prepareQueueReplacement(keepTrackIds: Set<String> = emptySet()): Long {
+        cancelTapStreamWarmJob()
+        jioSaavnPlayJob?.cancel()
+        jioSaavnPlayJob = null
+        cancelStaleStreamPrefetch(keepTrackIds)
+        remoteQueueEpoch++
+        radioSeedJob?.cancel()
+        radioSeedJob = null
+        refillJob?.cancel()
+        refillJob = null
+        refillKey = null
+        lastObservedRadioTrackId = null
+        radioSeedingTrackId = null
+        activeRadioSeedVideoId = null
+        radioPlayedKeys.clear()
+        return remoteQueueEpoch
+    }
+
+    private fun cancelStaleStreamPrefetch(keepIds: Set<String>) {
+        streamPrefetchJobs.keys.filterNot(keepIds::contains).forEach { id ->
+            streamPrefetchJobs.remove(id)?.cancel()
+            prefetchedStreamIds.remove(id)
+        }
     }
 
     fun enqueue(track: Track) = enqueueAll(listOf(track))
-    fun playNext(track: Track) { container.playback.playNext(track) }
+    fun playNext(track: Track) {
+        if (track.isRemote) _remoteTracks.update { it + (track.id to track) }
+        container.playback.playNext(track)
+    }
     fun enqueueAll(items: List<Track>) {
+        _remoteTracks.update { known -> known + items.filter { it.isRemote }.associateBy { it.id } }
         container.playback.addToQueue(items)
         persistCurrentQueue()
     }
@@ -3239,6 +3638,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun moveQueueItem(trackId: String, toIndex: Int) { container.playback.moveQueueItem(trackId, toIndex); persistCurrentQueue() }
     fun playQueueItem(trackId: String) { container.playback.playQueueItem(trackId) }
     fun clearQueue() {
+        prepareQueueReplacement()
         _restoredPlayback.value = null
         container.playback.clearQueue()
         viewModelScope.launch {
@@ -3247,7 +3647,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             runCatching { container.playbackSnapshot.clear() }.onFailure { report("Couldn't clear the playback checkpoint", it) }
         }
     }
-    /** Unified playlist entries: on-device tracks and streamed YouTube songs, in order. */
+    /**
+     * Unified playlist entries: on-device tracks and streamed YouTube songs, newest-added first and
+     * oldest last. The playlist page, Play all, Shuffle and the live queue all use this one order.
+     */
     fun playlistItems(playlistId: Long): List<PlaylistItem> {
         val byId = tracks.value.associateBy { it.id }
         val local = playlistEntries.value.filter { it.playlistId == playlistId }
@@ -3256,7 +3659,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         val remote = playlistYtEntries.value.filter { it.playlistId == playlistId }
             .sortedBy { it.position }
             .map { entry -> PlaylistItem(entry.entryId, true, entry.toDomain(), entry.position) }
-        return (local + remote).sortedBy { it.position }
+        return (local + remote).newestFirst()
     }
 
     fun enqueuePlaylist(playlistId: Long) {
@@ -3348,6 +3751,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
     fun addToPlaylist(playlistId: Long, track: Track) {
+        if (track.remoteProvider == com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID) {
+            _messages.trySend("JioSaavn songs can't be added to YouTube playlists")
+            return
+        }
         viewModelScope.launch { runCatching {
             val dao=container.database.playlistDao()
             val position = maxOf(dao.maxPosition(playlistId), dao.maxYtPosition(playlistId)) + 1
@@ -3365,7 +3772,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 // without restarting the current track.
                 syncActivePlaylistQueue(
                     playlistId,
-                    (playlistItems(playlistId).map { it.track } + track).distinctBy { it.id },
+                    (listOf(track) + playlistItems(playlistId).map { it.track }).distinctBy { it.id },
                 )
             }.onFailure { report("Couldn't add song to playlist", it) }
             // Only streamed songs exist on YouTube; local-only songs are skipped.
@@ -3440,7 +3847,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             if (item.remote) syncPlaylistRemove(playlistId, item)
         }
     }
-    /** Moves one entry by [delta] slots (+1 down, -1 up) and rewrites both tables' positions. */
+    /**
+     * Moves one entry by [delta] slots (+1 down, -1 up) and rewrites both tables' positions. The top
+     * row gets the highest position, so new songs added later still land above it.
+     */
     fun movePlaylistItem(playlistId: Long, item: PlaylistItem, delta: Int) {
         val current = playlistItems(playlistId)
         val index = current.indexOfFirst { it.entryId == item.entryId && it.remote == item.remote }
@@ -3449,7 +3859,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         val reordered = current.toMutableList().apply { add(target, removeAt(index)) }
         viewModelScope.launch { runCatching {
             val dao = container.database.playlistDao()
-            reordered.forEachIndexed { position, entry ->
+            reordered.forEachIndexed { index, entry ->
+                val position = positionForDisplayIndex(index, reordered.size)
                 if (entry.remote) dao.setYtPosition(entry.entryId, position) else dao.setPosition(entry.entryId, position)
             }
             syncActivePlaylistQueue(playlistId, reordered.map { it.track })
@@ -4312,11 +4723,12 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             artworkUrl = current?.artworkUrl,
             isRemote = current?.isRemote ?: trackId.startsWith(YOUTUBE_TRACK_PREFIX),
             remoteId = current?.remoteId,
-            queueJson = PlaybackCheckpointCodec.encode(checkpointQueue(state.queueIds, state.currentIndex, known)),
+            queueJson = PlaybackCheckpointCodec.encode(checkpointQueue(state.queueIds, state.currentIndex, known, state.streamInfo)),
             savedAt = System.currentTimeMillis(),
             contextKind = state.context?.kind?.name,
             contextId = state.context?.id,
             contextName = state.context?.name,
+            streamInfo = state.streamInfo,
         )
     }
 
@@ -4324,12 +4736,21 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         ids: List<String>,
         index: Int,
         known: Map<String, Track>,
+        activeStreamInfo: com.auralis.app.domain.model.StreamInfo?,
     ): List<CheckpointTrack> = checkpointWindow(ids, index).map { id ->
-        known[id]?.toCheckpointTrack() ?: CheckpointTrack(
+        (known[id]?.toCheckpointTrack() ?: CheckpointTrack(
             id = id,
-            isRemote = id.startsWith(YOUTUBE_TRACK_PREFIX),
-            remoteId = if (id.startsWith(YOUTUBE_TRACK_PREFIX)) id.removePrefix(YOUTUBE_TRACK_PREFIX) else null,
-        )
+            isRemote = id.startsWith(YOUTUBE_TRACK_PREFIX) || id.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX),
+            remoteId = when {
+                id.startsWith(YOUTUBE_TRACK_PREFIX) -> id.removePrefix(YOUTUBE_TRACK_PREFIX)
+                id.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX) -> id.removePrefix(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX)
+                else -> null
+            },
+            remoteProvider = if (id.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX)) com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID else null,
+        )).let { checkpoint ->
+            val resolvedInfo = if (id == ids.getOrNull(index)) activeStreamInfo else null
+            checkpoint.copy(streamInfo = resolvedInfo ?: com.auralis.app.domain.model.StreamInfoRegistry.current(id) ?: checkpoint.streamInfo)
+        }
     }
 
     /** At most [PlaybackCheckpointCodec.MAX_QUEUE] ids, centred on the current song. */
@@ -4384,10 +4805,12 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         if (step != 0 && target !in restored.queue.indices) return
         val targetId = restored.queue.getOrNull(target)?.id
         val position = if (targetId == restored.track?.id) restored.positionMs else 0L
+        val epoch = prepareQueueReplacement(restored.queue.mapTo(HashSet()) { it.id })
         resumeInFlight = true
         viewModelScope.launch {
             try {
                 val queue = resolveLocalQueue(restored.queue)
+                if (epoch != remoteQueueEpoch) return@launch
                 if (queue.isEmpty()) return@launch
                 val index = queue.indexOfFirst { it.id == targetId }.takeIf { it >= 0 } ?: 0
                 if (container.playback.state.value.connected) {
@@ -4443,14 +4866,23 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         return ids.map { id ->
             CheckpointTrack(
                 id = id,
-                isRemote = id.startsWith(YOUTUBE_TRACK_PREFIX),
-                remoteId = if (id.startsWith(YOUTUBE_TRACK_PREFIX)) id.removePrefix(YOUTUBE_TRACK_PREFIX) else null,
+                isRemote = id.startsWith(YOUTUBE_TRACK_PREFIX) || id.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX),
+                remoteId = when {
+                    id.startsWith(YOUTUBE_TRACK_PREFIX) -> id.removePrefix(YOUTUBE_TRACK_PREFIX)
+                    id.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX) -> id.removePrefix(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX)
+                    else -> null
+                },
+                remoteProvider = if (id.startsWith(com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX)) com.auralis.app.data.provider.jiosaavn.JIOSAAVN_SOURCE_ID else null,
             )
         }
     }
 
     private fun restoredFrom(queue: List<Track>, startId: String?, snapshot: PlaybackSnapshot): RestoredPlayback {
-        val tracks = queue.distinctBy { it.id }
+        val tracks = queue.map { track ->
+            if (track.id == startId && track.streamInfo == null && snapshot.streamInfo != null) {
+                track.copy(streamInfo = snapshot.streamInfo)
+            } else track
+        }.distinctBy { it.id }
         val index = tracks.indexOfFirst { it.id == startId }.takeIf { it >= 0 } ?: 0
         return RestoredPlayback(
             queue = tracks,
@@ -4507,9 +4939,13 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         const val TAG = "AuralisViewModel"
         const val KIND_METADATA_OVERRIDE = "metadata_override"
         const val SEARCH_DEBOUNCE_MS = 220L
-        const val RADIO_INITIAL_SIZE = 15
+        const val RADIO_INITIAL_SIZE = 25
         const val RADIO_REFILL_SIZE = 12
         const val MIN_RADIO_AHEAD = 3
+        const val JIO_VIDEO_MATCH_TIMEOUT_MS = 2_000L
+        const val RADIO_LOOKUP_TIMEOUT_MS = 5_000L
+        const val RADIO_SEARCH_TIMEOUT_MS = 5_000L
+        const val RADIO_MINIMUM_REMAINING_SLOTS = 5
         const val PREFETCH_MEMORY_LIMIT = 200
         const val ARTWORK_MEMORY_LIMIT = 200
         /** Per-song lyrics timing offset ceiling. */
@@ -4522,6 +4958,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         const val SEARCH_RECORD_DEBOUNCE_MS = 5L * 60L * 1000L
         /** Queue entries warmed after a tap so Next is instant. */
         const val REMOTE_PREFETCH_COUNT = 3
+        /** Search rows warmed for JioSaavn so the first tap resolves immediately. */
+        const val JIO_SEARCH_PREFETCH_COUNT = 3
         /** "Don't ask again" hides the Connect YouTube Music prompt for 48 hours. */
         const val YOUTUBE_PROMPT_SNOOZE_MS = 48L * 60L * 60L * 1000L
         /** YouTube Music charts landing page (public browse id); powers Trending and Popular Artists. */

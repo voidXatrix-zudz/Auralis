@@ -126,6 +126,7 @@ import com.auralis.app.domain.model.LrcLine
 import com.auralis.app.domain.model.Lyrics
 import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.metadata.displayTitle
+import com.auralis.app.ui.motion.playerArtworkDock
 import com.auralis.app.domain.model.AppSettings
 import com.auralis.app.domain.model.PlayerBackground
 import com.auralis.app.ui.lyrics.canKaraoke
@@ -370,6 +371,9 @@ fun GlassNowPlayingScreen(
                                 Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
+                                    // Takes part in the open/close flight to the mini cover, but only at
+                                    // its resting size: not while it is shrunk into the lyrics header.
+                                    .playerArtworkDock(34.dp, enabled = { lyricsProgress.value <= 0.001f })
                                     .graphicsLayer {
                                         val pr = lyricsProgress.value
                                         val s = 1f - 0.82f * pr
@@ -445,7 +449,12 @@ fun GlassNowPlayingScreen(
                                     ) {
                                         Text(track.displayTitle, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            ArtistAvatar(name = track.artist, size = 20.dp)
+                                            ArtistAvatar(
+                                                name = track.artist,
+                                                browseId = track.artistBrowseId,
+                                                imageUrl = track.artistArtworkUrl,
+                                                size = 20.dp,
+                                            )
                                             Text(track.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                         }
                                         Text(track.album.ifBlank { "Unknown album" }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

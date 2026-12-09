@@ -10,6 +10,11 @@ import com.auralis.app.ui.lyrics.LocalLyricsFontResolver
 import com.auralis.app.ui.lyrics.createAndroidLyricsFontResolver
 import com.auralis.app.ui.components.AuralisBackdrop
 import com.auralis.app.ui.glass.GlassTopBar
+import com.auralis.app.ui.glass.GlassPageLayer
+import com.auralis.app.ui.motion.auralisPageTransition
+import com.auralis.app.ui.motion.PlayerSheet
+import com.auralis.app.ui.motion.recedeBehindPlayer
+import com.auralis.app.ui.motion.rememberPlayerSheetState
 import com.auralis.app.ui.glass.GlassAlertDialog
 import com.auralis.app.ui.glass.GlassAvatarButton
 import com.auralis.app.ui.glass.GlassBlurPolicy
@@ -269,6 +274,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
     val liveSyncUi by viewModel.liveSyncUi.collectAsStateWithLifecycle()
     val playbackReporting by viewModel.playbackReporting.collectAsStateWithLifecycle()
     val youtubePlaylists by viewModel.youtubePlaylists.collectAsStateWithLifecycle()
+    val youtubeFollowedArtists by viewModel.youtubeFollowedArtists.collectAsStateWithLifecycle()
     val youtubeLibraryError by viewModel.youtubeLibraryError.collectAsStateWithLifecycle()
     val youtubeLibraryLoading by viewModel.youtubeLibraryLoading.collectAsStateWithLifecycle()
     val settingsLoaded by viewModel.settingsLoaded.collectAsStateWithLifecycle()
@@ -580,7 +586,11 @@ fun AuralisRoot(viewModel: AppViewModel) {
             val activePlayerTrack = currentTrack ?: lastOpenTrack.value
             var miniArtBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
 
-            Box(Modifier.fillMaxSize().nestedScroll(dockScroll)) {
+            val playerSheet = rememberPlayerSheetState(
+                open = nowPlayingOpen && currentTrack != null,
+                reduceMotion = transitionScale == 0f,
+            )
+            Box(Modifier.fillMaxSize().recedeBehindPlayer(playerSheet).nestedScroll(dockScroll)) {
                     // the wallpaper and every page are recorded into ONE layer carrying an
                     // opaque canvas . It is attached to the page container only; the dock,
                     // mini-player and Search circle are drawn above it as siblings , so
@@ -644,22 +654,19 @@ fun AuralisRoot(viewModel: AppViewModel) {
                         } else {
                             null
                         }
+                        val ownsTopEdge = nav.top == null &&
+                            (nav.tab == Tab.HOME || (nav.tab == Tab.LIBRARY && settings.themeStyle == ThemeStyle.GLASSMORPHIC))
                         CompositionLocalProvider(LocalAppBackdrop provides pageBackdrop) {
                         Column(
                             Modifier
                                 .fillMaxSize()
-                                // Home owns its own non-pinned top bar and draws edge-to-edge behind
-                                // the status bar; every other tab keeps the shared inset.
-                                .then(
-                                    if (nav.top == null && nav.tab == Tab.HOME) Modifier
-                                    else Modifier.statusBarsPadding(),
-                                )
+                                .then(if (ownsTopEdge) Modifier else Modifier.statusBarsPadding())
                                 .navigationBarsPadding(),
                         ) {
                             // The Settings hub and every Settings sub-page own their own title row
                             // with a back chevron, so the shared TopBar must not draw a second one.
-                            val ownsHeader = nav.top?.isSettingsDestination == true
-                            if (!ownsHeader && !(nav.top == null && nav.tab == Tab.HOME)) {
+                            val ownsHeader = nav.top?.isSettingsDestination == true || nav.top == Destination.History
+                            if (!ownsHeader && !ownsTopEdge) {
                                 TopBar(
                                     // The back affordance follows the requested destination; the
                                     // old screen is only a short crossfade behind the incoming one.
@@ -670,52 +677,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                             }
                             AnimatedContent(
                                 targetState = nav,
-                                transitionSpec = {
-                                    // Fade-through: the outgoing screen fades out (and shrinks a
-                                    // hair) first, then the incoming screen fades in. Running the
-                                    // two fades in sequence means the old page is fully gone before
-                                    // the new one paints, so translucent glass never ghosts it and
-                                    // the black canvas carries the hand-off with no white flash.
-                                    if (transitionScale == 0f) {
-                                        EnterTransition.None togetherWith ExitTransition.None
-                                    } else if (targetState.top == Destination.About) {
-                                        // The About page is a lightweight reading screen. Start it
-                                        // immediately instead of waiting for the outgoing Settings
-                                        // page's fade-through, which felt like the tap had stalled.
-                                        fadeIn(
-                                            tween((180 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
-                                        ) togetherWith fadeOut(
-                                            tween((120 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
-                                        )
-                                    } else {
-                                        // Creamy fade-through, now with a gentle rise: the outgoing
-                                        // screen sinks and dissolves first (so translucent glass never
-                                        // ghosts it), then the incoming screen floats up into place. The
-                                        // long ease-out curve is what makes the hand-off feel soft.
-                                        val outMs = (140 * transitionScale).toInt()
-                                        val inMs = (320 * transitionScale).toInt()
-                                        val overlapDelay = (outMs * 0.45f).toInt()
-                                        val isSettingsTarget = targetState.top?.isSettingsDestination == true || targetState.tab == Tab.SETTINGS
-                                        (fadeIn(
-                                            tween(inMs, delayMillis = overlapDelay, easing = AuralisMotion.Creamy),
-                                        ) + slideInVertically(
-                                            animationSpec = tween(inMs, delayMillis = overlapDelay, easing = AuralisMotion.Creamy),
-                                            initialOffsetY = { (it * (if (isSettingsTarget) 0.08f else 0.045f)).toInt() },
-                                        ) + scaleIn(
-                                            tween(inMs, delayMillis = overlapDelay, easing = AuralisMotion.Creamy),
-                                            initialScale = if (isSettingsTarget) 0.95f else 0.972f,
-                                        )) togetherWith
-                                            (fadeOut(tween(outMs, easing = AuralisMotion.Creamy)) +
-                                                slideOutVertically(
-                                                    animationSpec = tween(outMs, easing = AuralisMotion.Creamy),
-                                                    targetOffsetY = { (-it * 0.025f).toInt() },
-                                                ) +
-                                                scaleOut(
-                                                    tween(outMs, easing = AuralisMotion.Creamy),
-                                                    targetScale = 0.985f,
-                                                ))
-                                    }.using(SizeTransform(clip = false))
-                                },
+                                transitionSpec = { auralisPageTransition(initialState, targetState, transitionScale) },
                                 contentKey = { it },
                                 // Glass draws edge-to-edge under the dock (lists reserve the inset);
                                 // Normal keeps its opaque, padded-below-dock layout.
@@ -735,6 +697,10 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                     .then(if (dockStyle == DockStyle.GLASS) Modifier else Modifier.dockBottomSpace(dockScroll, currentTrack != null)),
                                 label = "screen",
                             ) { state ->
+                                GlassPageLayer(
+                                    playerBackground = settings.playerBackground,
+                                    enabled = state.top?.isSettingsDestination != true && state.top != Destination.History,
+                                ) {
                                 when (state.top) {
                                         Destination.Settings -> SettingsHubScreen(
                                             settings = settings,
@@ -757,6 +723,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                         Destination.SettingsAppearance,
                                         Destination.SettingsPerformance,
                                         Destination.SettingsStorage,
+                                        Destination.SettingsSources,
                                         Destination.SettingsAbout,
                                         -> SettingsSubScreen(
                                             destination = state.top!!,
@@ -780,6 +747,8 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                             settledMetadata = metadataSettled,
                                             onMetadataVisible = viewModel::requestMetadata,
                                             onMetadataHidden = viewModel::releaseMetadata,
+                                            playerBackground = settings.playerBackground,
+                                            onBack = viewModel::back,
                                         )
                                         Destination.Logs -> LogsDiagnosticsScreen(
                                 settings,
@@ -899,7 +868,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                                 youtubeResolvingId = youtubeResolvingId,
                                                 onSearchYouTube = viewModel::searchYouTube,
                                                 onPlayYouTube = viewModel::playYouTube,
-                                                youtubeEnabled = settings.youtubeIntegration,
+                                                youtubeEnabled = settings.youtubeIntegration || settings.jioSaavnEnabled,
                                                 recentSearches = searchHistory,
                                                 onSubmitSearch = viewModel::submitSearch,
                                                 onDeleteRecent = viewModel::deleteSearch,
@@ -923,6 +892,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                                 youtubeEnabled = settings.youtubeIntegration,
                                                 youtubeLiked = youtubeLikedTracks,
                                                 youtubePlaylists = youtubePlaylists,
+                                                followedArtists = if (youtubeAuth?.signedIn == true) youtubeFollowedArtists else emptyList(),
                                                 onPlayYouTubeTrack = viewModel::playYouTubeTrack,
                                                 onOpenYouTubePlaylist = viewModel::openYouTubePlaylist,
                                                 onPlayYouTubePlaylist = viewModel::playYouTubePlaylistCard,
@@ -978,6 +948,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                             )
                                         }
                                     }
+                                }
                             }
                         }
                         } // end CompositionLocalProvider(LocalAppBackdrop = null)
@@ -1025,8 +996,89 @@ fun AuralisRoot(viewModel: AppViewModel) {
                         showSettingsBadge = updateState.available != null,
                         artworkUri = playbackState.artworkUri,
                         onMiniArtBounds = { miniArtBounds = it },
+                        sheet = playerSheet,
                     )
                 }
+
+            if (playerSheet.isVisible && currentTrack != null) {
+                PlayerSheet(state = playerSheet, onDragDismiss = { nowPlayingOpen = false }) {
+                CompositionLocalProvider(
+                    LocalAppBackdrop provides null,
+                    com.auralis.app.ui.screens.LocalMiniPlayerArtBounds provides miniArtBounds,
+                ) {
+                NowPlayingScreen(
+                    track = currentTrack,
+                    queue = queuedTracks,
+                    upNext = upNextTracks,
+                    availableTracks = tracks,
+                    favorites = mergedFavorites,
+                    playback = displayPlayback,
+                    settings = settings,
+                    lyrics = viewModel.lyrics.collectAsStateWithLifecycle().value,
+                    lyricsLoading = viewModel.lyricsLoading.collectAsStateWithLifecycle().value,
+                    lyricsProviderRowStates = viewModel.lyricsProviderRowStates.collectAsStateWithLifecycle().value,
+                    lyricsAutoScroll = settings.lyricsAutoScroll,
+                    lyricSizeSp = settings.lyricSizeSp,
+                    lyricsOffsetMs = settings.lyricsOffsetMs + viewModel.lyricsOffsetMs.collectAsStateWithLifecycle().value,
+                    onLoadLyrics = viewModel::loadLyrics,
+                    onImportLyrics = viewModel::importLyrics,
+                    onSaveLyrics = viewModel::saveLyrics,
+                    onTryAnotherLyricsSource = viewModel::tryAnotherLyricsSource,
+                    onFetchLyricsFromProvider = viewModel::fetchLyricsFromProvider,
+                    onCancelLyricsProviderFetch = viewModel::cancelLyricsProviderFetch,
+                    onRetryLyrics = viewModel::retryLyrics,
+                    onAdjustLyricsOffset = { delta -> currentTrack?.let { viewModel.adjustTrackLyricsOffset(it, delta) } },
+                    onResetLyricsOffset = { currentTrack?.let { viewModel.resetTrackLyricsOffset(it) } },
+                    onBack = { nowPlayingOpen = false },
+                    onPlayPause = { if (showingRestored) viewModel.resumeRestored() else viewModel.togglePlayback() },
+                    onPrevious = { if (showingRestored) viewModel.resumeRestored(-1) else viewModel.previous() },
+                    onNext = { if (showingRestored) viewModel.resumeRestored(1) else viewModel.next() },
+                    onSeek = { if (showingRestored) viewModel.seekRestored(it) else viewModel.seekTo(it) },
+                    onSeekBy = { if (showingRestored) viewModel.seekRestoredBy(it) else viewModel.seekBy(it) },
+                    doubleTapSeekSeconds = settings.doubleTapSeekSeconds,
+                    gesturesEnabled = settings.gestureSeekEnabled,
+                    onShuffle = { if (showingRestored) viewModel.toggleRestoredShuffle() else viewModel.toggleShuffle() },
+                    onRepeat = { if (showingRestored) viewModel.cycleRestoredRepeat() else viewModel.cycleRepeat() },
+                    onFavorite = likeTrack,
+                    onAddToQueue = viewModel::enqueue,
+                    onRemoveFromQueue = { viewModel.removeQueueItem(it.id) },
+                    onMoveQueueItem = { track, index -> viewModel.moveQueueItem(track.id, index) },
+                    onPlayQueueItem = { viewModel.playQueueItem(it.id) },
+                    onClearQueue = viewModel::clearQueue,
+                    onStartSleepTimer = viewModel::startSleepTimer,
+                    onCancelSleepTimer = viewModel::cancelSleepTimer,
+                    playlists = playlists,
+                    youtubePlaylists = youtubePlaylists,
+                    onAddToPlaylist = viewModel::addToPlaylist,
+                    onAddToAccountPlaylist = viewModel::addToAccountPlaylist,
+                    onRefreshPlaylists = viewModel::refreshYouTubeLibrary,
+                    onOpenEqualizer = { nowPlayingOpen = false; viewModel.push(Destination.Equalizer) },
+                    onOpenWrapped = { nowPlayingOpen = false; viewModel.push(Destination.Wrapped) },
+                    onOpenBackup = { nowPlayingOpen = false; viewModel.push(Destination.Backup) },
+                    onEditMetadata = { nowPlayingOpen = false; viewModel.push(Destination.MetadataEditor(currentTrack.id)) },
+                    onOpenAudioAnalysis = { id -> nowPlayingOpen = false; viewModel.push(Destination.AudioAnalysis(id)) },
+                    // the full player records its own content into the SAME layer as the
+                    // pages (only one of the two composes), so its own glass samples the player
+                    // background instead of falling back to a flat tint.
+                    // Not recorded into the app layer any more: the pages stay composed behind the
+                    // sheet (and keep their scroll position), and own that layer alone.
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = predictiveBackProgress
+                            if (p > 0f) {
+                                val s = 1f - 0.08f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = p * 72.dp.toPx()
+                                alpha = 1f - 0.18f * p
+                            }
+                        },
+                )
+                } // end CompositionLocalProvider(LocalAppBackdrop = null)
+                }
+            }
+
 
             if (nowPlayingOpen) {
                 SnackbarHost(

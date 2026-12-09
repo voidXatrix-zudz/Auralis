@@ -99,6 +99,7 @@ private object Keys {
     val includeSubfolders = booleanPreferencesKey("include_subfolders")
     val playerBackground = stringPreferencesKey("player_background")
     val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
+    val checkUpdatesAtLaunch = booleanPreferencesKey("check_updates_at_launch")
     val skippedUpdateTag = stringPreferencesKey("skipped_update_tag")
     val youtubeIntegration = booleanPreferencesKey("youtube_integration")
     val youtubePersonalizedHome = booleanPreferencesKey("youtube_personalized_home")
@@ -115,6 +116,7 @@ private object Keys {
     /** One-time reset of the lyrics provider order + enabled set to the current defaults. */
     val lyricsProviderDefaultsV2 = booleanPreferencesKey("lyrics_provider_defaults_v2")
     val metadataProvidersEnabled = stringPreferencesKey("metadata_providers_enabled")
+    val metadataProviderOrder = stringPreferencesKey("metadata_provider_order")
     val preferSyncedLyrics = booleanPreferencesKey("prefer_synced_lyrics")
     val overwriteExistingTags = booleanPreferencesKey("overwrite_existing_tags")
     val fetchArtistPhotos = booleanPreferencesKey("fetch_artist_photos")
@@ -129,6 +131,8 @@ private object Keys {
     val dataSaverEnabled = booleanPreferencesKey("data_saver_enabled")
     val streamSource = stringPreferencesKey("stream_source")
     val youtubeJsEnabled = booleanPreferencesKey("youtube_js_enabled")
+    val jioSaavnEnabled = booleanPreferencesKey("jiosaavn_enabled")
+    val jioSaavnFirst = booleanPreferencesKey("jiosaavn_first")
     val reduceBlurAndEffects = booleanPreferencesKey("reduce_blur_effects")
     val downloadLyricsWithSongs = booleanPreferencesKey("download_lyrics_with_songs")
     val cacheSizeMb = intPreferencesKey("cache_size_mb")
@@ -321,6 +325,7 @@ class SettingsRepository(private val context: Context) {
             includeSubfolders = this[Keys.includeSubfolders] ?: d.includeSubfolders,
             playerBackground = enumOr(this[Keys.playerBackground], d.playerBackground),
             lastUpdateCheckAt = (this[Keys.lastUpdateCheckAt] ?: d.lastUpdateCheckAt).coerceAtLeast(0L),
+            checkUpdatesAtLaunch = this[Keys.checkUpdatesAtLaunch] ?: d.checkUpdatesAtLaunch,
             skippedUpdateTag = this[Keys.skippedUpdateTag] ?: d.skippedUpdateTag,
             youtubeIntegration = this[Keys.youtubeIntegration] ?: d.youtubeIntegration,
             personalizedHome = this[Keys.youtubePersonalizedHome] ?: d.personalizedHome,
@@ -344,6 +349,10 @@ class SettingsRepository(private val context: Context) {
                 d.lyricsProvidersEnabled
             },
             metadataProvidersEnabled = decodeSet(this[Keys.metadataProvidersEnabled], d.metadataProvidersEnabled),
+            metadataProviderOrder = decodeList(this[Keys.metadataProviderOrder], d.metadataProviderOrder).let { saved ->
+                saved.filter { it in AppSettings.DEFAULT_METADATA_PROVIDER_ORDER } +
+                    AppSettings.DEFAULT_METADATA_PROVIDER_ORDER.filter { it !in saved }
+            },
             preferSyncedLyrics = this[Keys.preferSyncedLyrics] ?: d.preferSyncedLyrics,
             betterLyricsApiKey = decrypt(this[Keys.betterLyricsApiKey]),
             musixmatchToken = decrypt(this[Keys.musixmatchToken]),
@@ -358,6 +367,8 @@ class SettingsRepository(private val context: Context) {
             dataSaverEnabled = this[Keys.dataSaverEnabled] ?: d.dataSaverEnabled,
             streamSource = this[Keys.streamSource]?.let { runCatching { StreamSourceMode.valueOf(it) }.getOrNull() } ?: d.streamSource,
             youtubeJsEnabled = this[Keys.youtubeJsEnabled] ?: d.youtubeJsEnabled,
+            jioSaavnEnabled = this[Keys.jioSaavnEnabled] ?: d.jioSaavnEnabled,
+            jioSaavnFirst = this[Keys.jioSaavnFirst] ?: d.jioSaavnFirst,
             reduceBlurAndEffects = this[Keys.reduceBlurAndEffects] ?: d.reduceBlurAndEffects,
             downloadLyricsWithSongs = this[Keys.downloadLyricsWithSongs] ?: d.downloadLyricsWithSongs,
             cacheSizeMb = this[Keys.cacheSizeMb] ?: d.cacheSizeMb,
@@ -425,6 +436,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.includeSubfolders] = s.includeSubfolders
         this[Keys.playerBackground] = s.playerBackground.name
         this[Keys.lastUpdateCheckAt] = s.lastUpdateCheckAt
+        this[Keys.checkUpdatesAtLaunch] = s.checkUpdatesAtLaunch
         this[Keys.skippedUpdateTag] = s.skippedUpdateTag
         this[Keys.youtubeIntegration] = s.youtubeIntegration
         this[Keys.youtubePersonalizedHome] = s.personalizedHome
@@ -438,6 +450,7 @@ class SettingsRepository(private val context: Context) {
         this[Keys.lyricsProviderOrder] = s.lyricsProviderOrder.joinToString(",")
         this[Keys.lyricsProvidersEnabled] = s.lyricsProvidersEnabled.joinToString(",")
         this[Keys.metadataProvidersEnabled] = s.metadataProvidersEnabled.joinToString(",")
+        this[Keys.metadataProviderOrder] = s.metadataProviderOrder.joinToString(",")
         this[Keys.preferSyncedLyrics] = s.preferSyncedLyrics
         this[Keys.betterLyricsApiKey] = encrypt(s.betterLyricsApiKey)
         this[Keys.musixmatchToken] = encrypt(s.musixmatchToken)
@@ -452,6 +465,8 @@ class SettingsRepository(private val context: Context) {
         this[Keys.dataSaverEnabled] = s.dataSaverEnabled
         this[Keys.streamSource] = s.streamSource.name
         this[Keys.youtubeJsEnabled] = s.youtubeJsEnabled
+        this[Keys.jioSaavnEnabled] = s.jioSaavnEnabled
+        this[Keys.jioSaavnFirst] = s.jioSaavnFirst
         this[Keys.reduceBlurAndEffects] = s.reduceBlurAndEffects
         this[Keys.downloadLyricsWithSongs] = s.downloadLyricsWithSongs
         this[Keys.cacheSizeMb] = s.cacheSizeMb

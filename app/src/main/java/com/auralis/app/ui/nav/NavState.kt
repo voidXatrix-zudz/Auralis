@@ -12,6 +12,7 @@ sealed interface Destination {
     data object SettingsAppearance : Destination
     data object SettingsPerformance : Destination
     data object SettingsStorage : Destination
+    data object SettingsSources : Destination
     data object SettingsAbout : Destination
     data object About : Destination
     data object Equalizer : Destination
@@ -66,6 +67,7 @@ val Destination.isSettingsDestination: Boolean
         Destination.SettingsAppearance,
         Destination.SettingsPerformance,
         Destination.SettingsStorage,
+        Destination.SettingsSources,
         Destination.SettingsAbout,
         -> true
         else -> false

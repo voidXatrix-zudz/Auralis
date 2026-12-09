@@ -139,6 +139,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,6 +187,7 @@ import com.auralis.app.domain.model.LyricsSettings
 import com.auralis.app.domain.model.LyricsSource
 import com.auralis.app.domain.model.LyricsStyle
 import com.auralis.app.domain.model.PlayerBackground
+import com.auralis.app.domain.model.StreamInfo
 import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.lyrics.CinematicKineticLyricsView
 import com.auralis.app.ui.lyrics.ClassicLyricsView
@@ -195,34 +197,46 @@ import com.auralis.app.ui.lyrics.rememberLyricsPosition
 import com.auralis.app.data.lyrics.LyricsProviderCatalog
 import com.auralis.app.data.lyrics.LyricsProviderInfo
 import com.auralis.app.data.db.PlaylistEntity
-import com.auralis.app.data.youtube.AUDIO_UNKNOWN
 import com.auralis.app.data.youtube.YtPlaylist
-import com.auralis.app.data.youtube.isYouTubeTrack
 import com.auralis.app.glass.backdrop.backdrops.layerBackdrop
 import com.auralis.app.glass.backdrop.backdrops.rememberLayerBackdrop
 import com.auralis.app.playback.PlaybackController
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.AudioInfoSheet
+import com.auralis.app.ui.components.audioQualityLabel
+import com.auralis.app.ui.components.resolveAudioStreamInfoForTrack
 import com.auralis.app.ui.components.LocalDownloadActions
 import com.auralis.app.ui.components.PlayerBackgroundImage
 import com.auralis.app.ui.components.PlaylistPickerDialog
-import com.auralis.app.ui.components.QualityBadgeContent
-import com.auralis.app.ui.components.qualityBadgeContent
 import com.auralis.app.ui.components.rememberBluetoothAudioOutputName
 import com.auralis.app.ui.glass.GlassMaterialAlertDialog
 import com.auralis.app.ui.glass.GlassMenu
-import com.auralis.app.ui.glass.GlassSheet
+import com.auralis.app.ui.glass.GlassLiquidSheet
 import com.auralis.app.ui.glass.LocalAppBackdrop
 import com.auralis.app.ui.glass.LocalGlassConfig
 import com.auralis.app.ui.glass.OpaqueLayerOnDraw
+import com.auralis.app.ui.glass.rememberReduceMotion
 import com.auralis.app.ui.glass.playerGlass
 import com.auralis.app.ui.theme.AuralisMotion
 import com.auralis.app.ui.theme.LyricsTypography
+import com.auralis.app.ui.nowplaying.AuralisLyricPlayhead
+import com.auralis.app.ui.nowplaying.toNowPlayingLyricsUiState
+import com.auralis.ui.nowplaying.LyricsUiSettings
+import com.auralis.ui.nowplaying.glass.liquidGlass
+import com.auralis.ui.nowplaying.glass.recordLiquidBackdrop
+import com.auralis.ui.nowplaying.glass.rememberLiquidBackdrop
+import com.auralis.ui.nowplaying.lyrics.CurrentLyricStrip
+import com.auralis.ui.nowplaying.lyrics.PlayerLyrics
+import com.auralis.ui.nowplaying.lyrics.rememberLyricClock
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Which middle panel, if any, is expanded. One at a time; all share the same header morph. */
 private enum class NowPlayingPanel { NONE, LYRICS, QUEUE }
+
+private const val LYRICS_CONTROLS_IDLE_MS = 5_000L
+private const val LYRICS_CONTROLS_FADE_MS = 700
 
 /**
  * The blended Now Playing screen: edge-to-edge artwork that melts into a palette-driven mesh, one
@@ -318,17 +332,34 @@ fun BlendNowPlayingScreen(
     val context = LocalContext.current
     val visuals = rememberArtVisuals(track, playback.artworkUri)
     val palette = visuals.palette
+    val adaptedLyrics = remember(lyrics) { lyrics?.toNowPlayingLyricsUiState() }
+    val lyricPlayhead = remember(playback) { AuralisLyricPlayhead(playback) }
+    val lyricClock = rememberLyricClock(track.id, lyricPlayhead, lyricsOffsetMs)
+    val reduceMotion = rememberReduceMotion()
+    val portGlassBackdrop = rememberLiquidBackdrop()
+    var lyricControlsHidden by rememberSaveable { mutableStateOf(false) }
+    var lyricControlsRevealKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(panel, lyricControlsRevealKey) {
+        if (panel != NowPlayingPanel.LYRICS) {
+            lyricControlsHidden = false
+            return@LaunchedEffect
+        }
+        lyricControlsHidden = false
+        delay(LYRICS_CONTROLS_IDLE_MS)
+        lyricControlsHidden = true
+    }
     val bluetoothOutputName = rememberBluetoothAudioOutputName()
     val deviceName = remember(context) { deviceDisplayName(context) }
     val duration = playback.durationMs.takeIf { it > 0 } ?: track.durationMs
-    val quality = remember(track) { track.qualityBadgeContent() }
-    // The timeline centre label: a streamed song shows the real codec the resolver actually selected
-    // with its bit rate ("OPUS · 160 kbps", "AAC · 160 kbps"), and stays "AUDIO" until it resolves. A
-    // local file keeps its own tag metadata exactly as before.
-    val qualityText = if (track.isYouTubeTrack()) {
-        playback.resolvedStream?.nowPlayingLabel ?: AUDIO_UNKNOWN
+    var localStreamInfo by remember(track.id, track.uri) { mutableStateOf<StreamInfo?>(null) }
+    LaunchedEffect(track.id, track.uri, track.streamInfo) {
+        localStreamInfo = null
+        if (!track.isRemote) localStreamInfo = resolveAudioStreamInfoForTrack(context, track)
+    }
+    val qualityText = if (track.isRemote) {
+        if (playback.trackId == track.id) audioQualityLabel(playback.streamInfo) else audioQualityLabel(null)
     } else {
-        qualityLabel(quality)
+        audioQualityLabel(localStreamInfo)
     }
     val isFavorite = track.id in favorites
 
@@ -409,7 +440,14 @@ fun BlendNowPlayingScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .then(if (playerBackdrop != null) Modifier.layerBackdrop(playerBackdrop) else Modifier),
+                        .then(if (playerBackdrop != null) Modifier.layerBackdrop(playerBackdrop) else Modifier)
+                        .then(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.recordLiquidBackdrop(portGlassBackdrop)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
                     if (settings.playerBackground != PlayerBackground.NONE) {
                         PlayerBackgroundImage(settings.playerBackground)
@@ -598,13 +636,38 @@ fun BlendNowPlayingScreen(
                                             artPalette = palette,
                                         )
                                         Spacer(Modifier.height(if (compact) 9.dp else 12.dp))
-                                        LyricsPreviewRow(
-                                            lyrics = lyrics,
-                                            lyricsLoading = lyricsLoading,
-                                            positionMs = playback.positionMs,
-                                            lyricsOffsetMs = lyricsOffsetMs,
-                                            onClick = { panel = NowPlayingPanel.LYRICS },
-                                        )
+                                        if (
+                                            !lyricsLoading && adaptedLyrics?.isSynced == true &&
+                                            adaptedLyrics.lines.any { !it.isGap }
+                                        ) {
+                                            LyricsDarkSurface(palette.vibrant) {
+                                                Box(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .liquidGlass(portGlassBackdrop, RoundedCornerShape(26.dp))
+                                                        .clickable(role = Role.Button) {
+                                                            panel = NowPlayingPanel.LYRICS
+                                                        },
+                                                ) {
+                                                    CurrentLyricStrip(
+                                                        lines = adaptedLyrics.lines,
+                                                        positionMs = playback.positionMs + lyricsOffsetMs,
+                                                        reducedMotion = reduceMotion,
+                                                        positionState = lyricClock,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        onOpenLyrics = { panel = NowPlayingPanel.LYRICS },
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            LyricsPreviewRow(
+                                                lyrics = lyrics,
+                                                lyricsLoading = lyricsLoading,
+                                                positionMs = playback.positionMs,
+                                                lyricsOffsetMs = lyricsOffsetMs,
+                                                onClick = { panel = NowPlayingPanel.LYRICS },
+                                            )
+                                        }
                                         }
                                     }
                                 }
@@ -808,6 +871,7 @@ fun BlendNowPlayingScreen(
             track = track,
             settings = settings,
             resolvedStream = playback.resolvedStream,
+            streamInfo = playback.streamInfo,
             onDismiss = { audioInfoOpen = false },
             onOpenAnalysis = {
                 audioInfoOpen = false
@@ -2739,7 +2803,9 @@ private fun AudioOutputSheet(
     val isBluetooth = bluetoothOutputName != null || isBluetoothType(route.type)
     val outputTitle = if (isBluetooth) (bluetoothOutputName ?: route.productName ?: deviceName) else deviceName
 
-    GlassSheet(
+    // Glass: composed by the portal host so it gets the dock's KYANT0 liquid-glass material;
+    // Normal / non-capable devices fall back to the stock sheet exactly as before.
+    GlassLiquidSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -3000,18 +3066,6 @@ private fun artistAlbum(track: Track): String {
     val artist = track.artist.ifBlank { "Unknown artist" }
     val album = track.album.takeIf { it.isNotBlank() && !it.equals("Unknown album", ignoreCase = true) }
     return if (album != null) "$artist, $album" else artist
-}
-
-private fun qualityLabel(quality: QualityBadgeContent?): String {
-    if (quality == null) return "High quality"
-    val tag = quality.tag?.takeIf { it.isNotBlank() }
-    val details = quality.details.takeIf { it.isNotBlank() }
-    return when {
-        tag != null && details != null -> "$tag · $details"
-        tag != null -> tag
-        details != null -> details
-        else -> "High quality"
-    }
 }
 
 private fun formatTime(ms: Long): String {

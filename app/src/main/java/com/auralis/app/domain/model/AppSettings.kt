@@ -54,6 +54,8 @@ data class AppSettings(
     val playerBackground: PlayerBackground = PlayerBackground.NONE,
     /** Epoch millis of the last GitHub release check (throttles the launch check to 12 hours). */
     val lastUpdateCheckAt: Long = 0L,
+    /** Run the throttled GitHub release check when the app starts. The manual check always works. */
+    val checkUpdatesAtLaunch: Boolean = true,
     /** Release tag the user skipped; automatic checks stay silent for that version. */
     val skippedUpdateTag: String = "",
     /** Opt-in YouTube Music integration (account, Home feed, liked songs). Off by default. */
@@ -89,6 +91,8 @@ data class AppSettings(
     ),
     /** Enabled metadata providers. */
     val metadataProvidersEnabled: Set<String> = setOf("MusicBrainz", "Deezer"),
+    /** Metadata providers in the order they are asked (includes disabled ones). */
+    val metadataProviderOrder: List<String> = DEFAULT_METADATA_PROVIDER_ORDER,
     /** When on, keep trying remaining providers for a synced result before accepting unsynced. */
     val preferSyncedLyrics: Boolean = true,
     /** Optional Better Lyrics API key (syllable TTML + Portato providers). Stored encrypted. */
@@ -117,6 +121,8 @@ data class AppSettings(
     val streamSource: StreamSourceMode = StreamSourceMode.AUTO,
     /** Include the embedded YouTube.js provider in the Auto stream race. On by default. */
     val youtubeJsEnabled: Boolean = true,
+    val jioSaavnEnabled: Boolean = true,
+    val jioSaavnFirst: Boolean = true,
     /** Reduce blur and heavy visual effects even on capable devices. */
     val reduceBlurAndEffects: Boolean = false,
     /** Download the matching lyrics alongside a downloaded song. */
@@ -129,6 +135,8 @@ data class AppSettings(
     val lyricsSettings: LyricsSettings = LyricsSettings(),
 ) {
     companion object {
+        val DEFAULT_METADATA_PROVIDER_ORDER: List<String> = listOf("MusicBrainz", "Deezer", "iTunes", "LastFm")
+
         /**
          * Default lyrics provider order. The first 11 ids are the providers enabled by default (see
          * [lyricsProvidersEnabled]); the rest are listed after them and are off by default. The lookup

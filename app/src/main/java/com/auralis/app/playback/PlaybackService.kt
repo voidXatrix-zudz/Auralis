@@ -49,8 +49,23 @@ import com.auralis.app.data.youtube.YOUTUBE_TRACK_PREFIX
 import com.auralis.app.data.youtube.YOUTUBE_USER_AGENT
 import com.auralis.app.data.youtube.normalizeArtworkUrl
 import com.auralis.app.data.youtube.videoIdFromPlaybackUri
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_PLAYBACK_SCHEME
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_TRACK_PREFIX
+import com.auralis.app.data.provider.jiosaavn.JioSaavnProvider
+import com.auralis.app.data.provider.jiosaavn.jioSaavnMaxKbps
+import com.auralis.app.data.provider.jiosaavn.nextLowerJioKbps
+import com.auralis.app.data.provider.jiosaavn.toTrack
+import com.auralis.app.data.youtube.toTrack
 import com.auralis.app.domain.model.AppSettings
 import com.auralis.app.domain.model.Track
+import com.auralis.app.domain.model.StreamInfo
+import com.auralis.app.domain.model.StreamInfoRegistry
+import com.auralis.app.domain.model.StreamSource
+import com.auralis.app.domain.model.displayName
+import com.auralis.app.domain.model.putStreamInfo
+import com.auralis.app.domain.model.streamInfo
+import com.auralis.app.data.youtube.ResolvedStream
+import com.auralis.app.data.youtube.shortCodecLabel
 import com.auralis.app.logging.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +74,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Predefined MediaSession custom command behind the notification's heart button. Defined at file
@@ -115,6 +132,12 @@ class PlaybackService : MediaLibraryService() {
     /** Set for the next data-source open when a stream error triggers a re-resolve. */
     @Volatile private var forcedResolver: ResolverKind? = null
     @Volatile private var bypassResolveCache = false
+    @Volatile private var forceYoutubeMediaId: String? = null
+    @Volatile private var jioServedMediaId: String? = null
+    @Volatile private var jioServedKbps = 0
+    @Volatile private var jioCapMediaId: String? = null
+    @Volatile private var jioCapKbps = 320
+    private var transportPlayer: TransportPlayer? = null
 
     /** Favourite ids (local library) and liked-song ids (YouTube) mirrored from Room. */
     private var favoriteIds: Set<String> = emptySet()
@@ -207,15 +230,34 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 crossfade?.onMediaItemTransition(reason)
+                val streamInfo = mediaItem?.mediaMetadata?.extras.streamInfo()
+                if (streamInfo != null && streamInfo.source in setOf(StreamSource.LOCAL, StreamSource.DOWNLOADED)) {
+                    val source = streamInfo.source.displayName()
+                    val title = mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+                    AppLog.i("Playback", "Stream: $source${if (title.isBlank()) "" else " for $title"}")
+                }
                 // A new song gets a fresh stream-retry budget.
                 if (mediaItem?.mediaId != retryMediaId) {
                     retryMediaId = mediaItem?.mediaId
                     retryCount = 0
                     forcedResolver = null
                     bypassResolveCache = false
+                    jioServedMediaId = null
+                    forceYoutubeMediaId = null
+                    jioCapMediaId = null
+                    jioServedKbps = 0
                 }
                 // The heart always reflects the song that is playing now, never the previous one.
                 refreshMediaButtons()
+            }
+
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                transportPlayer?.fulfillPendingNext()
+                val current = ownedPlayer.currentMediaItem ?: return
+                val radio = current.mediaMetadata.extras?.getBoolean(RADIO_CONTEXT_EXTRA) == true
+                if (radio && ownedPlayer.playbackState == Player.STATE_ENDED) {
+                    transportPlayer?.advanceEndedRadio()
+                }
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -275,6 +317,30 @@ class PlaybackService : MediaLibraryService() {
                 // a remote stream can fail because its signed URL expired or was blocked
                 // (403/410) or the source broke. Re-resolve with the OTHER resolver and resume the
                 // same position, respecting a user pause, up to MAX_STREAM_RETRIES times per song.
+                if ((mediaId?.startsWith(JIOSAAVN_TRACK_PREFIX) == true || mediaId == jioServedMediaId) &&
+                    retryCount < JIO_MAX_RETRIES && isRetryableStreamError(error)
+                ) {
+                    retryCount++
+                    val lower = nextLowerJioKbps(jioServedKbps)
+                    if (lower != null) {
+                        jioCapMediaId = mediaId
+                        jioCapKbps = lower
+                        AppLog.w("JioSaavn", "JioSaavn $jioServedKbps kbps failed; retrying at $lower kbps")
+                    } else {
+                        forceYoutubeMediaId = mediaId
+                        AppLog.w("JioSaavn", "JioSaavn stream failed; retrying with YouTube")
+                    }
+                    jioServedKbps = 0
+                    val position = ownedPlayer.currentPosition
+                    val resume = ownedPlayer.playWhenReady
+                    runCatching {
+                        ownedPlayer.stop()
+                        ownedPlayer.seekTo(position)
+                        ownedPlayer.prepare()
+                        if (resume) ownedPlayer.play()
+                    }
+                    return
+                }
                 if (mediaId?.startsWith(YOUTUBE_TRACK_PREFIX) == true &&
                     retryCount < MAX_STREAM_RETRIES &&
                     isRetryableStreamError(error)
@@ -320,7 +386,8 @@ class PlaybackService : MediaLibraryService() {
         val sessionActivity = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
             PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
-        val builder = MediaLibrarySession.Builder(this, TransportPlayer(ownedPlayer), libraryCallback)
+        transportPlayer = TransportPlayer(ownedPlayer)
+        val builder = MediaLibrarySession.Builder(this, transportPlayer!!, libraryCallback)
         if (sessionActivity != null) builder.setSessionActivity(sessionActivity)
         try {
             session = builder.build()
@@ -607,8 +674,14 @@ class PlaybackService : MediaLibraryService() {
             .setTitle(track.title.ifBlank { track.displayName })
             .setArtist(track.artist.ifBlank { "Unknown artist" })
             .setAlbumTitle(track.album.ifBlank { "Unknown album" })
+                .setReleaseYear(track.year)
             .setIsBrowsable(false)
             .setIsPlayable(true)
+            .setExtras(Bundle().apply {
+                putStreamInfo(track.streamInfo ?: if (track.isRemote) {
+                    StreamInfo(source = StreamSource.UNKNOWN, qualityLabel = "Resolving…")
+                } else StreamInfo(source = StreamSource.LOCAL))
+            })
         val remoteArtwork = track.artworkUrl?.let(::normalizeArtworkUrl)
         if (!remoteArtwork.isNullOrBlank()) {
             metadata.setArtworkUri(Uri.parse(remoteArtwork))
@@ -626,8 +699,99 @@ class PlaybackService : MediaLibraryService() {
 
     /** Rewrites `auralis-yt://<videoId>` to the signed audio URL Media3 should actually open. */
     private fun resolveRemoteUri(dataSpec: DataSpec): DataSpec {
+        val uri = dataSpec.uri
+        val container = (application as AuralisApp).container
+        val jioMaxKbps = jioSaavnMaxKbps(com.auralis.app.data.network.NetworkQuality.effective(this, settings))
+        if (uri.scheme == JIOSAAVN_PLAYBACK_SCHEME) {
+            val id = uri.host.orEmpty()
+            val title = uri.getQueryParameter("title").orEmpty()
+            val artist = uri.getQueryParameter("artist").orEmpty()
+            val duration = uri.getQueryParameter("duration")?.toIntOrNull()
+            val forceYoutube = forceYoutubeMediaId == JIOSAAVN_TRACK_PREFIX + id
+            val matchStarted = System.currentTimeMillis()
+            val limit = if (jioCapMediaId == JIOSAAVN_TRACK_PREFIX + id) minOf(jioMaxKbps, jioCapKbps) else jioMaxKbps
+            val song = container.jioSaavn.cachedTrack(id) ?: if (!forceYoutube && settings.jioSaavnEnabled && title.isNotBlank() && artist.isNotBlank()) {
+                runBlocking { withTimeoutOrNull(JIO_MATCH_BUDGET_MS) { container.jioSaavn.match(title, artist, duration) } }
+            } else null
+            val useJio = song != null && settings.jioSaavnEnabled && !forceYoutube
+            val jioStream = if (useJio) song?.let { value -> runBlocking {
+                withTimeoutOrNull(JIO_RESOLVE_BUDGET_MS) { container.jioSaavn.resolveStreamInfo(value, limit) }
+            } } else null
+            if (jioStream != null) {
+                jioServedKbps = jioStream.bitrateKbps
+                AppLog.i("Timing", "JioSaavn ready in ${System.currentTimeMillis() - matchStarted} ms")
+                val info = StreamInfo(StreamSource.JIOSAAVN, "${jioStream.bitrateKbps} kbps AAC", "AAC", "MP4", jioStream.bitrateKbps)
+                recordStreamChoice(JIOSAAVN_TRACK_PREFIX + id, info,
+                    "Stream: JioSaavn ${jioStream.bitrateKbps} kbps for ${title.ifBlank { song?.title.orEmpty() }}")
+                return dataSpec.withUri(Uri.parse(jioStream.url))
+            }
+            AppLog.w("JioSaavn", "JioSaavn stream unavailable; searching YouTube fallback")
+            val reason = when {
+                forceYoutube -> "stream error"
+                song == null && System.currentTimeMillis() - matchStarted >= JIO_MATCH_BUDGET_MS - 100L -> "timeout"
+                song == null -> "no match"
+                else -> "stream error"
+            }
+            val fallback = if (song != null) runCatching { resolveYouTubeFallback(song) }.getOrNull()
+                else if (title.isNotBlank() && artist.isNotBlank()) resolveYouTubeFallback(title, artist, duration)
+                else null
+            forceYoutubeMediaId = null
+            return fallback?.let { (resolved, info) ->
+                recordStreamChoice(JIOSAAVN_TRACK_PREFIX + id, info.copy(fallbackUsed = true, fallbackReason = reason),
+                    "Stream: YouTube (${resolverLabel(resolved.resolver)}), JioSaavn skipped: $reason for ${title.ifBlank { song?.title.orEmpty() }}")
+                dataSpec.withUri(Uri.parse(resolved.url))
+            } ?: dataSpec
+        }
         val videoId = videoIdFromPlaybackUri(dataSpec.uri.toString())
             ?: return dataSpec
+        if (forceYoutubeMediaId == YOUTUBE_TRACK_PREFIX + videoId) {
+            forceYoutubeMediaId = null
+            val resolved = container.youtube.resolveStreamBlocking(videoId)
+            val usedJioBefore = jioServedMediaId == YOUTUBE_TRACK_PREFIX + videoId
+            val title = uri.getQueryParameter("title").orEmpty()
+            val info = resolved.toStreamInfo().let {
+                if (usedJioBefore) it.copy(fallbackUsed = true, fallbackReason = "stream error") else it
+            }
+            recordStreamChoice(YOUTUBE_TRACK_PREFIX + videoId, info, buildString {
+                append("Stream: YouTube (${resolverLabel(resolved.resolver)})")
+                if (usedJioBefore) append(", JioSaavn skipped: stream error")
+                if (title.isNotBlank()) append(" for $title")
+            })
+            return dataSpec.withUri(Uri.parse(resolved.url))
+        }
+        var jioFallbackReason: String? = null
+        if (settings.jioSaavnEnabled && settings.jioSaavnFirst) {
+            val title = uri.getQueryParameter("title").orEmpty()
+            val artist = uri.getQueryParameter("artist").orEmpty()
+            val duration = uri.getQueryParameter("duration")?.toLongOrNull()?.div(1000L)?.toInt()
+            if (title.isBlank() || artist.isBlank()) {
+                jioFallbackReason = "no match"
+            } else {
+                val matchStarted = System.currentTimeMillis()
+                val matched = runBlocking {
+                    withTimeoutOrNull(JIO_MATCH_BUDGET_MS) { container.jioSaavn.match(title, artist, duration) }
+                }
+                val matchElapsed = System.currentTimeMillis() - matchStarted
+                val limit = if (jioCapMediaId == YOUTUBE_TRACK_PREFIX + videoId) minOf(jioMaxKbps, jioCapKbps) else jioMaxKbps
+                val saavnStream = matched?.let { song ->
+                    runBlocking { withTimeoutOrNull(JIO_RESOLVE_BUDGET_MS) { container.jioSaavn.resolveStreamInfo(song, limit) } }
+                }
+                if (saavnStream != null) {
+                    jioServedMediaId = YOUTUBE_TRACK_PREFIX + videoId
+                    jioServedKbps = saavnStream.bitrateKbps
+                    AppLog.i("Timing", "JioSaavn ready in ${System.currentTimeMillis() - matchStarted} ms")
+                    val info = StreamInfo(StreamSource.JIOSAAVN, "${saavnStream.bitrateKbps} kbps AAC", "AAC", "MP4", saavnStream.bitrateKbps)
+                    recordStreamChoice(YOUTUBE_TRACK_PREFIX + videoId, info,
+                        "Stream: JioSaavn ${saavnStream.bitrateKbps} kbps for $title")
+                    return dataSpec.withUri(Uri.parse(saavnStream.url))
+                }
+                jioFallbackReason = when {
+                    matched != null -> "stream error"
+                    matchElapsed >= JIO_MATCH_BUDGET_MS - 100L -> "timeout"
+                    else -> "no match"
+                }
+            }
+        }
         val startedAt = System.currentTimeMillis()
         val quality = com.auralis.app.data.network.NetworkQuality.effective(this, settings)
         //  fallback: when a retry is armed, force the other resolver and ignore the failed URL.
@@ -635,8 +799,17 @@ class PlaybackService : MediaLibraryService() {
         val bypass = bypassResolveCache
         forcedResolver = null
         bypassResolveCache = false
-        val resolved = (application as AuralisApp).container.youtube
+        val resolved = container.youtube
             .resolveStreamBlocking(videoId, quality, force, bypass)
+        val info = resolved.toStreamInfo().let { value ->
+            if (jioFallbackReason != null) value.copy(fallbackUsed = true, fallbackReason = jioFallbackReason) else value
+        }
+        val title = uri.getQueryParameter("title").orEmpty()
+        recordStreamChoice(YOUTUBE_TRACK_PREFIX + videoId, info, buildString {
+            append("Stream: YouTube (${resolverLabel(resolved.resolver)})")
+            if (jioFallbackReason != null) append(", JioSaavn skipped: $jioFallbackReason")
+            if (title.isNotBlank()) append(" for $title")
+        })
         val resolveMs = System.currentTimeMillis() - startedAt
         AppLog.i(
             "Timing",
@@ -644,6 +817,92 @@ class PlaybackService : MediaLibraryService() {
             else "stream URL ready in ${resolveMs} ms",
         )
         return dataSpec.withUri(Uri.parse(resolved.url))
+    }
+
+    private fun resolveYouTubeFallback(song: com.auralis.app.data.provider.jiosaavn.JioSaavnTrack): Pair<ResolvedStream, StreamInfo>? =
+        runCatching {
+            runBlocking {
+                withTimeoutOrNull(20_000L) {
+                    val saavnTrack = song.toTrack()
+                    containerYoutubeSearchFallback(saavnTrack)
+                }
+            }
+        }.onFailure { AppLog.w("JioSaavn", "YouTube fallback failed") }.getOrNull()
+
+    private fun resolveYouTubeFallback(title: String, artist: String, durationSeconds: Int?): Pair<ResolvedStream, StreamInfo>? =
+        resolveYouTubeFallback(
+            com.auralis.app.data.provider.jiosaavn.JioSaavnTrack(
+                id = "fallback",
+                title = title,
+                album = "",
+                artists = artist,
+                durationSeconds = durationSeconds ?: 0,
+                imageUrl = null,
+                encryptedMediaUrl = "",
+                has320Kbps = null,
+            ),
+        )
+
+    private suspend fun containerYoutubeSearchFallback(track: Track): Pair<ResolvedStream, StreamInfo>? {
+        val repository = (application as AuralisApp).container.youtube
+        val match = repository.search("${track.title} ${track.artist}")
+            .map { it.toTrack() }
+            .filter { JioSaavnProvider.matchesYouTubeTrack(track, it) }
+            .minByOrNull { candidate ->
+                if (candidate.durationMs > 0L && track.durationMs > 0L) kotlin.math.abs(candidate.durationMs - track.durationMs) else Long.MAX_VALUE
+            }
+            ?: return null
+        val resolved = repository.resolveStreamBlocking(match.remoteId ?: return null)
+        return resolved to resolved.toStreamInfo()
+    }
+
+    private fun ResolvedStream.toStreamInfo(): StreamInfo {
+        val source = when (resolver) {
+            ResolverKind.INNERTUBE -> StreamSource.YOUTUBE_INNERTUBE
+            ResolverKind.NEWPIPE -> StreamSource.YOUTUBE_NEWPIPE
+            ResolverKind.YOUTUBEJS -> StreamSource.YOUTUBE_JS
+            null -> StreamSource.UNKNOWN
+        }
+        val codecLabel = shortCodecLabel(codec, mimeType)
+        val containerLabel = when {
+            mimeType.equals("audio/mp4", ignoreCase = true) -> "MP4"
+            mimeType.equals("audio/webm", ignoreCase = true) -> "WEBM"
+            extension.equals("m4a", ignoreCase = true) -> "MP4"
+            extension.isNullOrBlank() -> format
+            else -> extension.uppercase()
+        }
+        return StreamInfo(
+            source = source,
+            qualityLabel = nowPlayingLabel,
+            codec = codecLabel,
+            container = containerLabel,
+            bitrateKbps = bitrate?.let { (it / 1_000.0).roundToInt() },
+            bitDepth = bitDepth,
+        )
+    }
+
+    private fun resolverLabel(kind: ResolverKind?): String = when (kind) {
+        ResolverKind.INNERTUBE -> "InnerTube"
+        ResolverKind.NEWPIPE -> "NewPipe"
+        ResolverKind.YOUTUBEJS -> "YouTube.js"
+        null -> "Unknown"
+    }
+
+    private fun recordStreamChoice(mediaId: String, info: StreamInfo, message: String) {
+        StreamInfoRegistry.publish(mediaId, info)
+        AppLog.i("Playback", message)
+        handler.post {
+            val currentPlayer = player ?: return@post
+            val index = (0 until currentPlayer.mediaItemCount).firstOrNull {
+                currentPlayer.getMediaItemAt(it).mediaId == mediaId
+            } ?: return@post
+            val item = currentPlayer.getMediaItemAt(index)
+            if (item.mediaMetadata.extras.streamInfo() == info) return@post
+            val metadata = item.mediaMetadata.buildUpon()
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply { putStreamInfo(info) }
+            metadata.setExtras(extras)
+            currentPlayer.replaceMediaItem(index, item.buildUpon().setMediaMetadata(metadata.build()).build())
+        }
     }
 
     /** Which resolver produced the last successful URL; the retry then prefers the other one. */
@@ -732,6 +991,10 @@ class PlaybackService : MediaLibraryService() {
      * in-app buttons, which all route through the same session player.
      */
     private inner class TransportPlayer(player: Player) : ForwardingPlayer(player) {
+        private var pendingRadioNext = false
+        private var pendingRadioNextGeneration = 0
+        private var pendingRadioNextMediaId: String? = null
+
         override fun getAvailableCommands(): Player.Commands =
             super.getAvailableCommands().buildUpon()
                 .addAll(
@@ -789,10 +1052,50 @@ class PlaybackService : MediaLibraryService() {
             // On the last context song. Repeat-all / repeat-one wrap to the first context song;
             // repeat-off may continue into autoplay, but with autoplay off the queue ends here.
             if (repeat != Player.REPEAT_MODE_OFF) return firstContextIndex(this)
-            return if (autoplayAvailable && settings.youtubeIntegration) next.takeIf { it < count } else null
+            return if (autoplayAvailable) next.takeIf { it < count } else null
         }
 
         private fun skipNext() {
+            val target = manualNextTarget()
+            if (target == null) {
+                val current = currentMediaItem ?: return
+                if (current.mediaMetadata.extras?.getBoolean(RADIO_CONTEXT_EXTRA) == true &&
+                    (settings.youtubeIntegration || settings.jioSaavnEnabled)
+                ) {
+                    pendingRadioNext = true
+                    pendingRadioNextMediaId = current.mediaId
+                    val generation = ++pendingRadioNextGeneration
+                    handler.postDelayed({
+                        if (generation == pendingRadioNextGeneration) {
+                            pendingRadioNext = false
+                            pendingRadioNextMediaId = null
+                            AppLog.w("YouTube", "Next timed out while waiting for a radio item")
+                        }
+                    }, RADIO_NEXT_WAIT_MS)
+                }
+                return
+            }
+            beginUserSkip()
+            seekTo(target, 0L)
+        }
+
+        fun fulfillPendingNext() {
+            if (!pendingRadioNext) return
+            if (currentMediaItem?.mediaId != pendingRadioNextMediaId) {
+                pendingRadioNext = false
+                pendingRadioNextMediaId = null
+                pendingRadioNextGeneration++
+                return
+            }
+            val target = manualNextTarget() ?: return
+            pendingRadioNext = false
+            pendingRadioNextMediaId = null
+            pendingRadioNextGeneration++
+            beginUserSkip()
+            seekTo(target, 0L)
+        }
+
+        fun advanceEndedRadio() {
             val target = manualNextTarget() ?: return
             beginUserSkip()
             seekTo(target, 0L)
@@ -806,13 +1109,10 @@ class PlaybackService : MediaLibraryService() {
             }
             val previous = previousMediaItemIndex
             val lastContext = lastContextIndex(this)
-            // With shuffle/repeat the previous item is the real played history. A repeat-all wrap
-            // that lands in the autoplay tail is clamped back to the last context song.
-            val target = when {
-                previous < 0 -> null
-                lastContext >= 0 && previous > lastContext -> lastContext
-                else -> previous
-            }
+            // With shuffle/repeat the previous item is the real played history. Only a repeat-all
+            // WRAP into the autoplay tail is clamped back to the last context song (see
+            // previousSkipTarget); stepping back inside the tail goes to the song just heard.
+            val target = previousSkipTarget(previous, currentMediaItemIndex, lastContext)
             beginUserSkip()
             seekTo(target ?: currentMediaItemIndex.coerceAtLeast(0), 0L)
         }
@@ -828,11 +1128,19 @@ class PlaybackService : MediaLibraryService() {
         // A user pause while a skip is still resolving wins: drop the pending auto-play.
         override fun pause() {
             autoPlayOnReady = false
+            pendingRadioNext = false
+            pendingRadioNextMediaId = null
+            pendingRadioNextGeneration++
             super.pause()
         }
 
         override fun setPlayWhenReady(playWhenReady: Boolean) {
-            if (!playWhenReady) autoPlayOnReady = false
+            if (!playWhenReady) {
+                autoPlayOnReady = false
+                pendingRadioNext = false
+                pendingRadioNextMediaId = null
+                pendingRadioNextGeneration++
+            }
             super.setPlayWhenReady(playWhenReady)
         }
     }
@@ -978,7 +1286,11 @@ class PlaybackService : MediaLibraryService() {
         private const val MAX_SKIP_RETRIES = 3
         /** re-resolve attempts with the other resolver before skipping a failed song. */
         private const val MAX_STREAM_RETRIES = 2
+        private const val JIO_MAX_RETRIES = 3
+        private const val JIO_MATCH_BUDGET_MS = 2_500L
+        private const val JIO_RESOLVE_BUDGET_MS = 3_000L
         private const val TAG = "AuralisService"
+        private const val RADIO_NEXT_WAIT_MS = 8_000L
         private const val ROOT = "auralis_root"
         private const val LIBRARY = "auralis_library"
         private const val ALBUMS = "auralis_albums"

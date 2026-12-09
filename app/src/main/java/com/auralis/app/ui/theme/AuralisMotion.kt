@@ -38,14 +38,21 @@ object AuralisMotion {
 
     // ---- Springs ------------------------------------------------------------------------------
 
-    /** Slow, soft settle. Cards, sheets and other large surfaces. No visible overshoot. */
-    val springSoft: AnimationSpec<Float> = spring(dampingRatio = 0.90f, stiffness = 230f)
+    /**
+     * Stiffness of the player sheet's open/close spring. It is critically damped (never bounces) and
+     * takes about 0.45s to settle, which is the BitChord / Apple Music feel: it leaves briskly and
+     * then spends its time settling slowly into place while the eye follows the artwork home.
+     */
+    const val PlayerSheetStiffness = 195f
+
+    /** Slow, soft settle. Cards, sheets and other large surfaces. Critically damped: no overshoot. */
+    val springSoft: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 230f)
 
     /** Everyday spatial motion. A small overshoot, so it feels alive rather than mechanical. */
     val springMedium: AnimationSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 360f)
 
-    /** Large sliding surfaces (the dock capsule, selection lenses): a slower, softer settle. */
-    val springSlide: AnimationSpec<Float> = spring(dampingRatio = 0.74f, stiffness = 240f)
+    /** Large sliding surfaces (the dock capsule, selection lenses): a slower, softer settle, no wobble. */
+    val springSlide: AnimationSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 240f)
 
     /** Press / toggle feedback. Quick, but still cushioned so it never snaps. */
     val springPress: AnimationSpec<Float> = spring(dampingRatio = 0.70f, stiffness = 600f)

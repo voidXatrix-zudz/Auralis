@@ -9,8 +9,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -91,6 +94,8 @@ import com.auralis.app.ui.glass.LocalDockTransparencyScale
 import com.auralis.app.ui.glass.dockGlassMaterial
 import com.auralis.app.ui.glass.glassBubble
 import com.auralis.app.ui.glass.rememberReduceMotion
+import com.auralis.app.ui.motion.PlayerSheetState
+import com.auralis.app.ui.motion.playerDockMiniArt
 import com.auralis.app.ui.nav.Tab
 import com.auralis.app.ui.theme.AuralisMotion
 import com.auralis.app.ui.theme.GlassTokens
@@ -315,6 +320,8 @@ fun AppDock(
     showSettingsBadge: Boolean = false,
     artworkUri: Any? = null,
     onMiniArtBounds: (Rect) -> Unit = {},
+    /** The player sheet: the mini cover docks the player's artwork, and the pill can be pulled up. */
+    sheet: PlayerSheetState? = null,
 ) {
     val glass = LocalDockGlassStyle.current
     if (style == DockStyle.GLASS) {
@@ -333,6 +340,7 @@ fun AppDock(
             glass = glass,
             artworkUri = artworkUri,
             onMiniArtBounds = onMiniArtBounds,
+            sheet = sheet,
         )
         return
     }
@@ -426,6 +434,7 @@ fun AppDock(
                 nextProgress = (p * 2f).coerceIn(0f, 1f),
                 artworkUri = artworkUri,
                 onArtBounds = onMiniArtBounds,
+                sheet = sheet,
             )
         },
     ) { measurables, constraints ->
@@ -786,11 +795,15 @@ private fun DockMiniPill(
     nextProgress: Float,
     artworkUri: Any? = null,
     onArtBounds: (Rect) -> Unit = {},
+    sheet: PlayerSheetState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(50)
     val isGlass = style == DockStyle.GLASS
     val nextWidth = dpLerp(40.dp, 0.dp, nextProgress)
+    // Pulling the pill up pulls the player up with it, following the finger.
+    val flingPx = with(LocalDensity.current) { 400.dp.toPx() }
+    val pullState = rememberDraggableState { delta -> sheet?.pullBy(delta) }
 
     Box(
         Modifier
@@ -806,6 +819,17 @@ private fun DockMiniPill(
                 enabled = track != null,
                 role = Role.Button,
                 onClick = onOpen,
+            )
+            .then(
+                if (sheet != null && track != null) {
+                    Modifier.draggable(
+                        state = pullState,
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { velocity -> sheet.pullEnd(velocity, flingPx, onOpen) },
+                    )
+                } else {
+                    Modifier
+                },
             ),
     ) {
         if (track == null) return@Box
@@ -820,7 +844,8 @@ private fun DockMiniPill(
                 track = track,
                 modifier = Modifier
                     .size(if (isGlass) DockDimens.MiniArtSize else 44.dp)
-                    .onGloballyPositioned { coords -> onArtBounds(coords.boundsInRoot()) },
+                    .onGloballyPositioned { coords -> onArtBounds(coords.boundsInRoot()) }
+                    .playerDockMiniArt(sheet?.dock, 12.dp),
                 shape = RoundedCornerShape(12.dp),
                 artUri = artworkUri,
                 neutralPlaceholder = true,
@@ -1045,6 +1070,7 @@ private fun GlassDock(
     glass: DockGlassStyle,
     artworkUri: Any? = null,
     onMiniArtBounds: (Rect) -> Unit = {},
+    sheet: PlayerSheetState? = null,
 ) {
     val p = progress().coerceIn(0f, 1f)
     val dockHeight = DockMetrics.glassHeight(hasTrack, p)
@@ -1110,6 +1136,7 @@ private fun GlassDock(
                 nextProgress = (p * 2f).coerceIn(0f, 1f),
                 artworkUri = artworkUri,
                 onArtBounds = onMiniArtBounds,
+                sheet = sheet,
             )
         },
     ) { measurables, constraints ->

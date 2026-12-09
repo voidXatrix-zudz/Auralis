@@ -277,28 +277,32 @@ class MetadataRepository(
         val enabled = current?.metadataProvidersEnabled ?: emptySet()
         val results = ArrayList<MetadataCandidate>()
 
-        if ("MusicBrainz" in enabled) {
-            runCatching { musicBrainz.search(title, artist, album, durationMs) }
-                .onFailure { com.auralis.app.logging.AppLog.w(TAG, "MusicBrainz lookup failed", it) }
-                .getOrDefault(emptyList()).let(results::addAll)
-        }
-        if ("Deezer" in enabled) {
-            runCatching { deezer.search(title, artist, album, durationMs) }
-                .onFailure { com.auralis.app.logging.AppLog.w(TAG, "Deezer lookup failed", it) }
-                .getOrDefault(emptyList()).let(results::addAll)
-        }
-        if ("iTunes" in enabled) {
-            runCatching { iTunes.search(title, artist, album, durationMs) }
-                .onFailure { com.auralis.app.logging.AppLog.w(TAG, "iTunes lookup failed", it) }
-                .getOrDefault(emptyList()).let(results::addAll)
-        }
-        if ("LastFm" in enabled) {
-            val key = current?.lastFmApiKey.orEmpty()
-            if (key.isNotBlank()) {
-                runCatching { LastFmProvider(providerHttp, key).search(title, artist, album, durationMs) }
-                    .onFailure { com.auralis.app.logging.AppLog.w(TAG, "Last.fm lookup failed", it) }
-                    .getOrDefault(emptyList()).let(results::addAll)
+        val order = current?.metadataProviderOrder ?: com.auralis.app.domain.model.AppSettings.DEFAULT_METADATA_PROVIDER_ORDER
+        for (id in order) {
+            if (id !in enabled) continue
+            val found = when (id) {
+                "MusicBrainz" -> runCatching { musicBrainz.search(title, artist, album, durationMs) }
+                    .onFailure { com.auralis.app.logging.AppLog.w(TAG, "MusicBrainz lookup failed", it) }
+                    .getOrDefault(emptyList())
+                "Deezer" -> runCatching { deezer.search(title, artist, album, durationMs) }
+                    .onFailure { com.auralis.app.logging.AppLog.w(TAG, "Deezer lookup failed", it) }
+                    .getOrDefault(emptyList())
+                "iTunes" -> runCatching { iTunes.search(title, artist, album, durationMs) }
+                    .onFailure { com.auralis.app.logging.AppLog.w(TAG, "iTunes lookup failed", it) }
+                    .getOrDefault(emptyList())
+                "LastFm" -> {
+                    val key = current?.lastFmApiKey.orEmpty()
+                    if (key.isBlank()) {
+                        emptyList()
+                    } else {
+                        runCatching { LastFmProvider(providerHttp, key).search(title, artist, album, durationMs) }
+                            .onFailure { com.auralis.app.logging.AppLog.w(TAG, "Last.fm lookup failed", it) }
+                            .getOrDefault(emptyList())
+                    }
+                }
+                else -> emptyList()
             }
+            results.addAll(found)
         }
 
         return results.sortedByDescending { score(it, title, artist, durationMs) }

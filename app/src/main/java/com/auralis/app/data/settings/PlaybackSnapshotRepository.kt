@@ -8,6 +8,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import com.auralis.app.domain.model.StreamInfo
+import kotlinx.serialization.json.Json
 import java.io.IOException
 
 private val Context.playbackSnapshotStore: DataStore<Preferences> by preferencesDataStore(name = "playback_snapshot")
@@ -39,6 +41,9 @@ class PlaybackSnapshotRepository(context: Context) {
             snapshot.contextKind?.let { prefs[PlaybackSnapshotKeys.contextKind] = it } ?: prefs.remove(PlaybackSnapshotKeys.contextKind)
             snapshot.contextId?.let { prefs[PlaybackSnapshotKeys.contextId] = it } ?: prefs.remove(PlaybackSnapshotKeys.contextId)
             snapshot.contextName?.let { prefs[PlaybackSnapshotKeys.contextName] = it } ?: prefs.remove(PlaybackSnapshotKeys.contextName)
+            snapshot.streamInfo?.let { info ->
+                prefs[PlaybackSnapshotKeys.streamInfoJson] = Json.encodeToString(StreamInfo.serializer(), info)
+            } ?: prefs.remove(PlaybackSnapshotKeys.streamInfoJson)
         }
     }
 

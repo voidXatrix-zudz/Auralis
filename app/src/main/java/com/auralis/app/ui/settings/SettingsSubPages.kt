@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -126,6 +127,7 @@ import com.auralis.app.glass.backdrop.backdrops.LayerBackdrop
 import com.auralis.app.glass.backdrop.backdrops.layerBackdrop
 import com.auralis.app.glass.backdrop.backdrops.rememberLayerBackdrop
 import com.auralis.app.ui.glass.LocalAppBackdrop
+import com.auralis.app.ui.glass.SettingsLiquidGlass
 import com.auralis.app.ui.glass.LocalGlassConfig
 import com.auralis.app.ui.glass.LocalGlassSettings
 import com.auralis.app.ui.glass.OpaqueLayerOnDraw
@@ -163,16 +165,21 @@ fun SettingsSubScreen(
     actions: SettingsActions,
     onBack: () -> Unit,
 ) {
-    when (destination) {
-        Destination.SettingsPlayback -> PlaybackSettingsPage(settings, actions, onBack)
-        Destination.SettingsMetadataLyrics -> MetadataLyricsSettingsPage(settings, actions, onBack)
-        Destination.SettingsDownloads -> DownloadsSettingsPage(settings, actions, onBack)
-        Destination.SettingsYouTubeMusic -> YouTubeMusicSettingsPage(settings, actions, onBack)
-        Destination.SettingsAppearance -> AppearanceSettingsPage(settings, actions, onBack)
-        Destination.SettingsPerformance -> PerformanceSettingsPage(settings, actions, onBack)
-        Destination.SettingsStorage -> StorageSettingsPage(settings, sources, actions, onBack)
-        Destination.SettingsAbout -> AboutSettingsPage(actions, onBack)
-        else -> PlaybackSettingsPage(settings, actions, onBack)
+    // One settings-local backdrop for every sub-page: each page's cards, rows and back button
+    // blur and refract it through the same material as the dock (see SettingsLiquidGlass).
+    SettingsLiquidGlass(settings.playerBackground) {
+        when (destination) {
+            Destination.SettingsPlayback -> PlaybackSettingsPage(settings, actions, onBack)
+            Destination.SettingsMetadataLyrics -> MetadataLyricsSettingsPage(settings, actions, onBack)
+            Destination.SettingsDownloads -> DownloadsSettingsPage(settings, actions, onBack)
+            Destination.SettingsYouTubeMusic -> YouTubeMusicSettingsPage(settings, actions, onBack)
+            Destination.SettingsAppearance -> AppearanceSettingsPage(settings, actions, onBack)
+            Destination.SettingsPerformance -> PerformanceSettingsPage(settings, actions, onBack)
+            Destination.SettingsStorage -> StorageSettingsPage(settings, sources, actions, onBack)
+            Destination.SettingsSources -> SourcesSettingsPage(settings, actions, onBack)
+            Destination.SettingsAbout -> AppSettingsPage(settings, actions, onBack)
+            else -> PlaybackSettingsPage(settings, actions, onBack)
+        }
     }
 }
 
@@ -216,6 +223,31 @@ private fun PlaybackSettingsPage(settings: AppSettings, actions: SettingsActions
                     "Race the embedded YouTube.js engine alongside the others",
                     settings.youtubeJsEnabled,
                 ) { on -> actions.onUpdate { it.copy(youtubeJsEnabled = on) } }
+                SettingsDivider()
+                SettingsSwitchRow(
+                    Icons.Rounded.MusicNote,
+                    "JioSaavn",
+                    "Try JioSaavn audio before YouTube",
+                    settings.jioSaavnEnabled,
+                ) { on -> actions.onUpdate { it.copy(jioSaavnEnabled = on) } }
+                SettingsDivider()
+                var jioOrderOpen by remember { mutableStateOf(false) }
+                SettingsValueRow(
+                    Icons.Rounded.SwapHoriz,
+                    "Provider order",
+                    value = if (settings.jioSaavnFirst) "JioSaavn first" else "YouTube first",
+                    summary = "Choose which audio source is tried first",
+                ) { jioOrderOpen = true }
+                if (jioOrderOpen) {
+                    ChoiceDialog(
+                        title = "Provider order",
+                        helper = null,
+                        options = listOf(true to "JioSaavn first", false to "YouTube first"),
+                        selected = settings.jioSaavnFirst,
+                        onSelect = { first -> actions.onUpdate { it.copy(jioSaavnFirst = first) }; jioOrderOpen = false },
+                        onDismiss = { jioOrderOpen = false },
+                    )
+                }
                 SettingsDivider()
                 var open by remember { mutableStateOf(false) }
                 SettingsValueRow(
@@ -637,7 +669,7 @@ private fun CredentialDialog(title: String, helper: String, current: String, onS
 }
 
 @Composable
-private fun LastFmKeyDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun LastFmKeyDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var value by remember { mutableStateOf(current) }
     GlassMaterialAlertDialog(
         onDismissRequest = onDismiss,
@@ -1332,34 +1364,116 @@ private fun StorageSettingsPage(settings: AppSettings, sources: List<MusicSource
 }
 
 @Composable
-private fun AboutSettingsPage(actions: SettingsActions, onBack: () -> Unit) {
-    SettingsPage("About", onBack) {
+private fun AppSettingsPage(settings: AppSettings, actions: SettingsActions, onBack: () -> Unit) {
+    SettingsPage("App", onBack, largeTitle = true) {
         item {
             SettingsGroupCard {
-                SettingsRow(
-                    Icons.Rounded.Info,
-                    "AURALIS ${com.auralis.app.BuildConfig.VERSION_NAME}",
-                    modifier = Modifier.debugCrashTrigger("settings-version"),
-                    summary = "Local-first music player",
-                )
-                SettingsDivider()
-                SettingsRow(Icons.Rounded.Refresh, "Check for updates", summary = updateSubtitle(actions), onClick = actions.onCheckForUpdates)
-                SettingsDivider()
-                SettingsRow(Icons.Rounded.BugReport, "Logs & diagnostics", summary = "Device checks, app logs and export", onClick = actions.onOpenLogs)
-                SettingsDivider()
-                SettingsRow(Icons.Rounded.Insights, "AURALIS Wrapped", summary = "Your listening recap", onClick = actions.onOpenWrapped)
-                SettingsDivider()
-                SettingsRow(Icons.Rounded.Info, "About & privacy", onClick = actions.onOpenPrivacyAbout)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Check for updates at launch", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Off: no check when the app starts. The manual check below still works.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = settings.checkUpdatesAtLaunch,
+                        onCheckedChange = { on -> actions.onUpdate { it.copy(checkUpdatesAtLaunch = on) } },
+                        colors = auralisSwitchColors(),
+                    )
+                }
+                AppRowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .debugCrashTrigger("settings-version")
+                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Version ${com.auralis.app.BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            updateSummary(settings, actions),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (actions.updateAvailableVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = actions.onCheckForUpdates, enabled = !actions.updateChecking) {
+                        if (actions.updateChecking) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            Icon(Icons.Rounded.Refresh, "Check for updates", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroupCard {
+                AppTextRow("Export a diagnostic report", "Device checks, app logs and export", actions.onOpenLogs)
+                AppRowDivider()
+                AppTextRow("AURALIS Wrapped", "Your listening recap", actions.onOpenWrapped)
+                AppRowDivider()
+                AppTextRow("About & privacy", null, actions.onOpenPrivacyAbout)
             }
         }
     }
 }
 
-private fun updateSubtitle(actions: SettingsActions): String = when {
+@Composable
+private fun AppTextRow(title: String, summary: String?, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (!summary.isNullOrBlank()) {
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AppRowDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+    )
+}
+
+private fun updateSummary(settings: AppSettings, actions: SettingsActions): String = when {
     actions.updateChecking -> "Checking..."
     actions.updateAvailableVersion != null -> "Version ${actions.updateAvailableVersion} is available"
-    !actions.updateStatus.isNullOrBlank() -> actions.updateStatus
-    else -> "Check GitHub for a newer release"
+    settings.lastUpdateCheckAt <= 0L -> "Not checked yet"
+    else -> "Last checked: ${checkedAgo(System.currentTimeMillis() - settings.lastUpdateCheckAt)}"
+}
+
+private fun checkedAgo(elapsedMs: Long): String {
+    val minutes = (elapsedMs / 60_000L).coerceAtLeast(0L)
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes minute${if (minutes == 1L) "" else "s"} ago"
+        minutes < 60 * 24 -> "${minutes / 60} hour${if (minutes / 60 == 1L) "" else "s"} ago"
+        else -> "${minutes / (60 * 24)} day${if (minutes / (60 * 24) == 1L) "" else "s"} ago"
+    }
 }
 
 private fun label(raw: String): String = raw.lowercase().replaceFirstChar { it.uppercase() }

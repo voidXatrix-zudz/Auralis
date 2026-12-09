@@ -17,8 +17,14 @@ import com.auralis.app.data.youtube.ResolvedStream
 import com.auralis.app.data.youtube.ResolvedStreams
 import com.auralis.app.data.youtube.YOUTUBE_PLAYBACK_SCHEME
 import com.auralis.app.data.youtube.YOUTUBE_TRACK_PREFIX
+import com.auralis.app.data.provider.jiosaavn.JIOSAAVN_PLAYBACK_SCHEME
 import com.auralis.app.data.youtube.normalizeArtworkUrl
 import com.auralis.app.domain.model.Track
+import com.auralis.app.domain.model.StreamInfo
+import com.auralis.app.domain.model.StreamInfoRegistry
+import com.auralis.app.domain.model.StreamSource
+import com.auralis.app.domain.model.putStreamInfo
+import com.auralis.app.domain.model.streamInfo
 import com.auralis.app.logging.AppLog
 import com.auralis.app.playback.PlaybackService.Companion.ACTION_CANCEL_SLEEP_TIMER
 import com.auralis.app.playback.PlaybackService.Companion.ACTION_START_SLEEP_TIMER
@@ -41,6 +47,7 @@ class PlaybackController(private val context: Context) {
     private var ticker: Job? = null
     private var sleepTimerJob: Job? = null
     private var sleepTimerDeadlineMs = 0L
+    private var seekGeneration = 0L
 
     /** A queue handed over before the service controller connected, with its context and roles. */
     private data class PendingQueue(
@@ -74,6 +81,9 @@ class PlaybackController(private val context: Context) {
         scope.launch {
             ResolvedStreams.streams.collect { applyResolvedStream() }
         }
+        scope.launch {
+            StreamInfoRegistry.items.collect { publish() }
+        }
     }
 
     /** The video id of the current track, or null for a local file. */
@@ -102,6 +112,14 @@ class PlaybackController(private val context: Context) {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = publish()
         override fun onRepeatModeChanged(repeatMode: Int) = publish()
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = publish()
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) seekGeneration++
+            publish()
+        }
         override fun onEvents(player: Player, events: Player.Events) = publish()
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Playback failed", error)
@@ -201,7 +219,7 @@ class PlaybackController(private val context: Context) {
         val p = player ?: return
         try {
             val uniqueTracks = tracks.distinctBy { it.id }
-            val built = uniqueTracks.mapNotNull { toMediaItem(it, roleOf(it.id, autoplayIds)) }
+            val built = uniqueTracks.mapNotNull { toMediaItem(it, roleOf(it.id, autoplayIds), context?.isRadio == true) }
             if (built.isEmpty()) { setError("No playable tracks in this list"); return }
             val wantedId = uniqueTracks.getOrNull(index)?.id
             // Media3 keeps the shuffle FLAG; the service installs the anchored permutation. A new
@@ -256,7 +274,7 @@ class PlaybackController(private val context: Context) {
         val additions = buildList {
             tracks.forEach { track ->
                 if (track.id !in existing) {
-                    toMediaItem(track, role)?.let {
+                    toMediaItem(track, role, _state.value.context?.isRadio == true)?.let {
                         add(it)
                         existing += track.id
                     }
@@ -391,6 +409,19 @@ class PlaybackController(private val context: Context) {
         safely { it.replaceMediaItem(index, item.buildUpon().setMediaMetadata(metadata).build()) }
     }
 
+    fun updateMetadata(trackId: String, title: String, artist: String, album: String, artworkUrl: String?, year: Int?) {
+        val p = player ?: return
+        val index = (0 until p.mediaItemCount).firstOrNull { p.getMediaItemAt(it).mediaId == trackId } ?: return
+        val item = p.getMediaItemAt(index)
+        val metadata = item.mediaMetadata.buildUpon()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .setReleaseYear(year)
+        artworkUrl?.takeIf(String::isNotBlank)?.let { metadata.setArtworkUri(Uri.parse(it)) }
+        safely { it.replaceMediaItem(index, item.buildUpon().setMediaMetadata(metadata.build()).build()) }
+    }
+
     fun clearQueue() {
         pending = null
         pendingAdds.clear()
@@ -490,15 +521,23 @@ class PlaybackController(private val context: Context) {
             .onFailure { AppLog.w("Playback", "Could not anchor the shuffle order", it) }
     }
 
-    private fun toMediaItem(track: Track, role: String): MediaItem? {
+    private fun toMediaItem(track: Track, role: String, radioContext: Boolean = false): MediaItem? {
         val uri = runCatching { Uri.parse(track.uri) }.getOrNull() ?: return null
         // auralis-yt://<videoId> is rewritten to a signed audio URL by PlaybackService.
-        if (uri.scheme !in setOf("content", "file", "http", "https", YOUTUBE_PLAYBACK_SCHEME)) return null
+        if (uri.scheme !in setOf("content", "file", "http", "https", YOUTUBE_PLAYBACK_SCHEME, JIOSAAVN_PLAYBACK_SCHEME)) return null
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title.ifBlank { track.displayName })
             .setArtist(track.artist.ifBlank { "Unknown artist" })
             .setAlbumTitle(track.album.ifBlank { "Unknown album" })
-            .setExtras(Bundle().apply { putString(QUEUE_ROLE_EXTRA, role) })
+            .setReleaseYear(track.year)
+            .setExtras(Bundle().apply {
+                putString(QUEUE_ROLE_EXTRA, role)
+                putBoolean(RADIO_CONTEXT_EXTRA, radioContext || role == QUEUE_ROLE_AUTOPLAY)
+                val initialInfo = track.streamInfo ?: if (uri.scheme in setOf(YOUTUBE_PLAYBACK_SCHEME, JIOSAAVN_PLAYBACK_SCHEME)) {
+                    StreamInfo(source = StreamSource.UNKNOWN, qualityLabel = "Resolving…")
+                } else StreamInfo(source = StreamSource.LOCAL)
+                putStreamInfo(initialInfo)
+            })
         val remoteArtwork = track.artworkUrl?.let(::normalizeArtworkUrl)
         if (!remoteArtwork.isNullOrBlank()) {
             metadata.setArtworkUri(Uri.parse(remoteArtwork))
@@ -506,9 +545,16 @@ class PlaybackController(private val context: Context) {
             val artworkFile = track.artKey?.let { File(context.filesDir, "artwork/$it.jpg") }
             if (artworkFile?.isFile == true) metadata.setArtworkUri(Uri.fromFile(artworkFile))
         }
+        val mediaUri = if (uri.scheme == YOUTUBE_PLAYBACK_SCHEME) {
+            uri.buildUpon()
+                .appendQueryParameter("title", track.title)
+                .appendQueryParameter("artist", track.artist)
+                .appendQueryParameter("duration", track.durationMs.toString())
+                .build()
+        } else uri
         return MediaItem.Builder()
             .setMediaId(track.id)
-            .setUri(uri)
+            .setUri(mediaUri)
             // Remote songs are WebM/Opus; declaring it keeps Media3 on the progressive path.
             .setMimeType(track.mime.takeIf { it.startsWith("audio/") })
             .setMediaMetadata(metadata.build())
@@ -536,12 +582,25 @@ class PlaybackController(private val context: Context) {
             currentIndex = pending?.index ?: -1,
             trackId = currentTrack?.id,
             artworkUri = currentUri,
+            streamInfo = currentTrack?.streamInfo ?: if (currentTrack?.isRemote == true) {
+                StreamInfo(source = StreamSource.UNKNOWN, qualityLabel = "Resolving…")
+            } else StreamInfo(source = StreamSource.LOCAL),
         )
         applyResolvedStream()
     }
 
     private fun publish(preserveError: Boolean = false) {
-        val p = player ?: run { _state.value = _state.value.copy(connected = false, playing = false, positionMs = 0, durationMs = 0); return }
+        val p = player ?: run {
+            _state.value = _state.value.copy(
+                connected = false,
+                playing = false,
+                positionMs = 0,
+                durationMs = 0,
+                sampledAtNanos = System.nanoTime(),
+                seeks = seekGeneration,
+            )
+            return
+        }
         val contextIds = mutableListOf<String>()
         val autoplayIds = mutableListOf<String>()
         for (index in 0 until p.mediaItemCount) {
@@ -560,20 +619,30 @@ class PlaybackController(private val context: Context) {
         val artUri = p.mediaMetadata.artworkUri
             ?: p.currentMediaItem?.mediaMetadata?.artworkUri
             ?: _state.value.artworkUri
+        val currentItem = p.currentMediaItem
+        val streamInfo = StreamInfoRegistry.current(currentItem?.mediaId)
+            ?: currentItem?.mediaMetadata?.extras.streamInfo()
+            ?: if (currentItem != null && Uri.parse(currentItem.localConfiguration?.uri?.toString().orEmpty()).scheme in setOf("content", "file")) {
+                StreamInfo(source = StreamSource.LOCAL)
+            } else StreamInfo(source = StreamSource.UNKNOWN)
         _state.value = _state.value.copy(
             connected = true,
             trackId = p.currentMediaItem?.mediaId ?: _state.value.trackId,
             artworkUri = artUri,
             playing = p.isPlaying,
+            isBuffering = p.playbackState == Player.STATE_BUFFERING,
             shuffle = p.shuffleModeEnabled,
             repeat = p.repeatMode,
             positionMs = p.currentPosition.coerceAtLeast(0),
+            sampledAtNanos = System.nanoTime(),
+            seeks = seekGeneration,
             durationMs = p.duration.takeIf { it >= 0 } ?: 0,
             queueIds = timelineIds,
             upNextIds = nextIds,
             contextIds = contextIds,
             autoplayIds = autoplayIds,
             currentIndex = p.currentMediaItemIndex,
+            streamInfo = streamInfo,
         )
         applyResolvedStream()
     }
@@ -588,8 +657,12 @@ class PlaybackController(private val context: Context) {
             trackId = p.currentMediaItem?.mediaId ?: _state.value.trackId,
             artworkUri = artUri,
             playing = p.isPlaying,
+            isBuffering = p.playbackState == Player.STATE_BUFFERING,
             positionMs = p.currentPosition.coerceAtLeast(0),
+            sampledAtNanos = System.nanoTime(),
+            seeks = seekGeneration,
             durationMs = p.duration.takeIf { it >= 0 } ?: 0,
+            streamInfo = _state.value.streamInfo,
         )
         applyResolvedStream()
     }
@@ -599,9 +672,14 @@ class PlaybackController(private val context: Context) {
         val trackId: String? = null,
         val artworkUri: Uri? = null,
         val playing: Boolean = false,
+        val isBuffering: Boolean = false,
         val shuffle: Boolean = false,
         val repeat: Int = Player.REPEAT_MODE_OFF,
         val positionMs: Long = 0,
+        /** Monotonic sample time paired with [positionMs] for smooth lyric playback. */
+        val sampledAtNanos: Long = 0L,
+        /** Explicit seek generation consumed by the synced-lyrics clock. */
+        val seeks: Long = 0L,
         val durationMs: Long = 0,
         val queueIds: List<String> = emptyList(),
         val upNextIds: List<String> = emptyList(),
@@ -615,6 +693,7 @@ class PlaybackController(private val context: Context) {
         val sleepTimerRemainingMs: Long = 0L,
         /** The resolved audio stream for the current song, or null until it has been resolved. */
         val resolvedStream: ResolvedStream? = null,
+        val streamInfo: StreamInfo = StreamInfo(source = StreamSource.UNKNOWN),
         val error: String? = null,
     )
 

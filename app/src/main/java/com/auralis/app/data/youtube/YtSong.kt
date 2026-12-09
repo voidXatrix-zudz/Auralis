@@ -119,6 +119,9 @@ fun YtSong.toTrack(): Track = Track(
     isRemote = true,
     artworkUrl = (thumbnailUrl ?: thumbnail)?.let(::normalizeArtworkUrl) ?: fallbackThumbnailUrl(videoId),
     remoteId = videoId,
+    remoteProvider = "youtube",
+    artistBrowseId = artistId,
+    youtubeArtworkUrl = (thumbnailUrl ?: thumbnail)?.let(::normalizeArtworkUrl) ?: fallbackThumbnailUrl(videoId),
 )
 
 /**

@@ -49,6 +49,7 @@ data class PlaybackContext(
 
 /** MediaMetadata extra that tells the playback service which block an item belongs to. */
 internal const val QUEUE_ROLE_EXTRA = "com.auralis.app.QUEUE_ROLE"
+internal const val RADIO_CONTEXT_EXTRA = "com.auralis.app.RADIO_CONTEXT"
 
 /** The item is part of the list the user started from. */
 internal const val QUEUE_ROLE_CONTEXT = "context"

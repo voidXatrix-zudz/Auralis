@@ -1,7 +1,6 @@
 package com.auralis.app.ui.glass
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,25 +8,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
@@ -37,12 +37,11 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -52,9 +51,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
@@ -63,9 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,8 +75,6 @@ import com.auralis.app.domain.model.MusicSource
 import com.auralis.app.domain.model.Track
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
-import com.auralis.app.ui.components.AccountAvatar
-import com.auralis.app.ui.components.ArtistAvatar
 import com.auralis.app.ui.components.LiveDot
 import com.auralis.app.ui.components.LocalDockBottomInset
 import com.auralis.app.ui.home.LocalHomeFeed
@@ -90,8 +86,6 @@ import com.auralis.app.ui.screens.LibrarySortOption
 import com.auralis.app.ui.screens.buildLibraryPlaylists
 import com.auralis.app.ui.screens.isLibraryEmpty
 import com.auralis.app.ui.theme.GlassTokens
-
-private val GlassLibraryTabs = listOf("Songs", "Albums", "Artists", "Genres", "Favorites", "Playlists")
 
 private val GlassAlbumTrackOrder = compareBy<Track> { it.discNumber ?: 0 }
     .thenBy { it.trackNumber ?: Int.MAX_VALUE }
@@ -367,7 +361,6 @@ fun GlassLibraryScreen(
     spotifyImports: List<com.auralis.app.data.db.SpotifyImportEntity> = emptyList(),
     onOpenImport: (Long) -> Unit = {},
     onAutoFixTags: () -> Unit = {},
-    // library redesign inputs and callbacks.
     playlistEntries: List<PlaylistEntryEntity> = emptyList(),
     playlistYtEntries: List<PlaylistYtEntryEntity> = emptyList(),
     profileImageUrl: String? = null,
@@ -394,7 +387,7 @@ fun GlassLibraryScreen(
     onRequestAudioPermission: () -> Unit = {},
     /** Starts a YouTube song *and* queues the rest of the list it was tapped in. */
     onPlayYouTubeTrackFrom: (Track, List<Track>) -> Unit = { track, _ -> onPlayYouTubeTrack(track) },
-    /** The card's small play button: streams the playlist without opening the detail page. */
+    /** Plays a YouTube playlist without opening its detail page. */
     onPlayYouTubePlaylist: (com.auralis.app.data.youtube.YtPlaylist) -> Unit = onOpenYouTubePlaylist,
     /** The YouTube song currently resolving a stream; its row shows a spinner instead of Play. */
     youtubeResolvingId: String? = null,
@@ -405,6 +398,8 @@ fun GlassLibraryScreen(
     onPlayLiked: (Track) -> Unit = onPlay,
     onPlayLocal: (Track) -> Unit = onPlay,
     onPlayDownloaded: (Track) -> Unit = onPlay,
+    /** Artists the signed-in account follows; the section stays hidden while this is empty. */
+    followedArtists: List<LibraryArtist> = emptyList(),
 ) {
     val sort = LibrarySortOption.fromId(librarySort)
     var filter by remember { mutableStateOf<LibraryFilter?>(null) }
@@ -412,7 +407,8 @@ fun GlassLibraryScreen(
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
     var plusOpen by remember { mutableStateOf(false) }
-    var sortOpen by remember { mutableStateOf(false) }
+    var sortSheetOpen by remember { mutableStateOf(false) }
+    var itemSheet by remember { mutableStateOf<LibraryPlaylistRow?>(null) }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<LibraryPlaylistRow?>(null) }
@@ -451,76 +447,45 @@ fun GlassLibraryScreen(
     // Liked Songs mixes YouTube streams and local favourites: playLiked queues the exact merged list.
     val likedOnPlay: (Track) -> Unit = onPlayLiked
 
-    Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Your Library",
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = 16.sp,
-                    maxFontSize = MaterialTheme.typography.headlineMedium.fontSize,
-                ),
-            )
-            Box {
-                Box(
-                    Modifier.heightIn(min = 40.dp).clip(CircleShape)
-                        .glassTint(CircleShape)
-                        .clickable { plusOpen = true }.padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Add, "Add", tint = GlassTokens.Cream, modifier = Modifier.size(20.dp)) }
-                GlassMenu(plusOpen, { plusOpen = false }) {
-                    DropdownMenuItem(text = { Text("New playlist") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { plusOpen = false; name = ""; creating = true })
-                    DropdownMenuItem(text = { Text("Import Spotify CSV") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { plusOpen = false; onImportSpotify() })
-                    DropdownMenuItem(text = { Text("History") }, leadingIcon = { Icon(Icons.Rounded.MusicNote, null) }, onClick = { plusOpen = false; onOpenHistory() })
-                    DropdownMenuItem(text = { Text("Auto-fix tags") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { plusOpen = false; onAutoFixTags() })
-                }
-            }
-            GlassIconAction(Icons.Rounded.Search, "Search library", { searchOpen = !searchOpen; if (!searchOpen) query = "" })
-            Box(
-                Modifier.size(36.dp).clip(CircleShape).clickable { onOpenSettings() },
-                contentAlignment = Alignment.Center,
-            ) { AccountAvatar(imageUrl = profileImageUrl, contentDescription = "Open settings", modifier = Modifier.fillMaxSize()) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val chromeHeight = statusTop + LibraryChromeBodyHeight
+    val showingEmptyState = filter == null && section == null && libraryEmpty && libraryReady
+    val showingList = section == null && !showingEmptyState
+    // The large title is a list item; once it has scrolled under the top chrome, the chrome's glass
+    // bar takes over and carries the title.
+    val collapsed by remember(showingList, chromeHeight) {
+        derivedStateOf {
+            showingList && (
+                listState.firstVisibleItemIndex > 0 ||
+                    listState.firstVisibleItemScrollOffset > with(density) { (chromeHeight + 24.dp).toPx() }
+                )
         }
-        if (searchOpen) {
-            GlassSearchField(query, { query = it }, "Search your library", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                Row(
-                    Modifier.clip(CircleShape).clickable { sortOpen = true }.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(sort.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                }
-                GlassMenu(sortOpen, { sortOpen = false }) {
-                    LibrarySortOption.entries.forEach { option ->
-                        DropdownMenuItem(text = { Text(option.label) }, onClick = { sortOpen = false; onLibrarySortChange(option.id) })
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            GlassIconAction(
-                if (libraryGridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
-                if (libraryGridView) "Switch to list" else "Switch to grid",
-                { onLibraryGridChange(!libraryGridView) },
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val filters = LibraryFilter.entries
-            items(filters.size) { i ->
-                val option = filters[i]
-                GlassChip(option.label, filter == option, { filter = if (filter == option) null else option; section = null })
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+    }
+    val followedShown = remember(followedArtists, query) {
+        if (query.isBlank()) followedArtists else followedArtists.filter { it.name.contains(query, ignoreCase = true) }
+    }
+    val artistFilterRows = remember(tracks, followedShown, filter) {
         when {
-            filter == null && section == null && libraryEmpty && libraryReady ->
+            filter != LibraryFilter.ARTISTS -> emptyList<LibraryArtist>()
+            followedShown.isNotEmpty() -> followedShown.distinctBy { it.name.lowercase() }
+            else -> tracks.map { it.artist }.filter { it.isNotBlank() }.distinct().sorted().map { LibraryArtist(it) }
+        }
+    }
+    val albumGroups = remember(tracks, filter) {
+        if (filter != LibraryFilter.ALBUMS) emptyList<Pair<String, List<Track>>>()
+        else tracks.groupBy { it.album.ifBlank { "Unknown album" } }
+            .mapValues { (_, albumTracks) -> albumTracks.sortedWith(GlassAlbumTrackOrder) }
+            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            .map { (album, albumTracks) -> album to albumTracks }
+    }
+    LaunchedEffect(searchOpen) { if (searchOpen && showingList) listState.animateScrollToItem(1) }
+
+    Box(modifier.fillMaxSize()) {
+        when {
+            showingEmptyState -> Column(Modifier.fillMaxSize().padding(top = chromeHeight)) {
+                GlassLibraryTitle()
                 if (sources.isEmpty()) {
                     GlassEmptyState("Choose a music folder to start", "AURALIS only scans the folders you choose.", Modifier.weight(1f)) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -534,7 +499,8 @@ fun GlassLibraryScreen(
                         GlassGhostButton("Add folder", onAddMusic, icon = Icons.Rounded.FolderOpen, enabled = !scanning)
                     }
                 }
-            section != null -> {
+            }
+            section != null -> Column(Modifier.fillMaxSize().padding(top = chromeHeight)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlassIconAction(Icons.Rounded.ArrowBack, "Back to library", { section = null })
                     Text(glassSectionTitle(section!!), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -564,141 +530,208 @@ fun GlassLibraryScreen(
                     else -> Unit
                 }
             }
-            filter == LibraryFilter.ARTISTS -> {
-                val values = remember(tracks) { tracks.map { it.artist }.filter { it.isNotBlank() }.distinct().sorted() }
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + LocalDockBottomInset.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(values) { value ->
-                        GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusMd)) {
-                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ArtistAvatar(name = value, size = 40.dp)
-                                Text(value, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+            else -> LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = chromeHeight, bottom = 24.dp + LocalDockBottomInset.current),
+            ) {
+                item(key = "title") { GlassLibraryTitle() }
+                if (searchOpen) {
+                    item(key = "search") {
+                        GlassSearchField(query, { query = it }, "Search your library", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
                     }
                 }
-            }
-            filter == LibraryFilter.ALBUMS -> {
-                val albums = remember(tracks) {
-                    tracks.groupBy { it.album.ifBlank { "Unknown album" } }
-                        .mapValues { (_, albumTracks) -> albumTracks.sortedWith(GlassAlbumTrackOrder) }
-                        .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-                }
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + LocalDockBottomInset.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(albums.entries.toList(), key = { it.key }) { entry ->
-                        val ordered = entry.value
-                        GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusMd), onClick = { onPlayAlbum(ordered) }) {
-                            Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                GlassArtwork(ordered.first(), Modifier.size(64.dp), 16.dp)
-                                Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                                    Text(entry.key, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                                    Text("${ordered.first().albumArtist} · ${ordered.size} songs", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                GlassIconAction(Icons.Rounded.QueueMusic, "Add album to queue", { onQueueAlbum(ordered) }, tint = GlassTokens.Violet)
-                            }
+                item(key = "sort") {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.clip(CircleShape).clickable { sortSheetOpen = true }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.SwapVert, null, tint = LibraryPalette.TextPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(sort.label, style = MaterialTheme.typography.labelLarge, color = LibraryPalette.TextPrimary)
                         }
-                    }
-                }
-            }
-            else -> {
-                val showTiles = filter == null
-                LazyColumn(
-                    Modifier.weight(1f),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + LocalDockBottomInset.current),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Until the persisted settings and the cached playlists have been read, show a
-                    // thin bar instead of an empty list (or letting the hero flash).
-                    val glassFirstLoad = !libraryReady ||
-                        (youtubeActive && youtubeLibraryLoading && youtubePlaylists.isEmpty())
-                    if (glassFirstLoad) {
-                        item {
-                            LinearProgressIndicator(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                    if (showTiles) {
-                        val tiles = listOf(
-                            GlassLibraryTile(GlassTileKind.LIKED, "Liked Songs", "${likedMerged.size} songs"),
-                            GlassLibraryTile(
-                                GlassTileKind.LOCAL,
-                                "Local Files",
-                                if (hasAudioPermission) "${localSongs.size} songs" else "Allow access",
-                            ),
-                            GlassLibraryTile(GlassTileKind.DOWNLOADED, "Downloaded", "${downloads.size} songs"),
+                        Spacer(Modifier.weight(1f))
+                        GlassIconAction(
+                            if (libraryGridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                            if (libraryGridView) "Switch to list" else "Switch to grid",
+                            { onLibraryGridChange(!libraryGridView) },
+                            tint = LibraryPalette.TextPrimary,
                         )
-                        // A denied audio permission only affects this tile; the rest of the Library
-                        // stays usable.
-                        val openTile: (GlassLibraryTile) -> Unit = { tile ->
-                            if (tile.kind == GlassTileKind.LOCAL && !hasAudioPermission) onRequestAudioPermission()
-                            else section = tile.kind.toSection()
+                    }
+                }
+                item(key = "chips") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val filters = LibraryFilter.entries
+                        items(filters.size) { i ->
+                            val option = filters[i]
+                            LibraryChip(option.label, filter == option, { filter = if (filter == option) null else option; section = null })
+                        }
+                    }
+                }
+                item(key = "gap") { Spacer(Modifier.height(8.dp)) }
+                when (filter) {
+                    LibraryFilter.ARTISTS ->
+                        items(artistFilterRows, key = { "artist-filter:" + (it.browseId ?: it.name) }) { artist -> LibraryArtistRow(artist) }
+                    LibraryFilter.ALBUMS ->
+                        items(albumGroups, key = { "album:" + it.first }) { (albumName, ordered) ->
+                            LibraryFlatRow(
+                                title = albumName,
+                                subtitle = "${ordered.first().albumArtist} · ${ordered.size} songs",
+                                onClick = { onPlayAlbum(ordered) },
+                                trailing = { GlassIconAction(Icons.Rounded.QueueMusic, "Add album to queue", { onQueueAlbum(ordered) }, tint = LibraryPalette.TextSecondary) },
+                            ) { GlassArtwork(ordered.first(), Modifier.fillMaxSize(), 10.dp) }
+                        }
+                    else -> {
+                        val showTiles = filter == null
+                        // Until the persisted settings and the cached playlists have been read, show a
+                        // thin bar instead of an empty list (or letting the tiles flash).
+                        val glassFirstLoad = !libraryReady ||
+                            (youtubeActive && youtubeLibraryLoading && youtubePlaylists.isEmpty())
+                        if (glassFirstLoad) {
+                            item(key = "loading") {
+                                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+                            }
+                        }
+                        if (showTiles) {
+                            val tiles = listOf(
+                                GlassLibraryTile(GlassTileKind.LIKED, "Liked Songs", "${likedMerged.size} songs"),
+                                GlassLibraryTile(
+                                    GlassTileKind.LOCAL,
+                                    "Local Files",
+                                    if (hasAudioPermission) "${localSongs.size} songs" else "Allow access",
+                                ),
+                                GlassLibraryTile(GlassTileKind.DOWNLOADED, "Downloaded", "${downloads.size} songs"),
+                            )
+                            // A denied audio permission only affects this tile; the rest of the Library
+                            // stays usable.
+                            val openTile: (GlassLibraryTile) -> Unit = { tile ->
+                                if (tile.kind == GlassTileKind.LOCAL && !hasAudioPermission) onRequestAudioPermission()
+                                else section = tile.kind.toSection()
+                            }
+                            if (libraryGridView) {
+                                item(key = "tiles") {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        tiles.forEach { tile ->
+                                            LibraryGridCell(
+                                                title = tile.title,
+                                                subtitle = tile.subtitle,
+                                                onClick = { openTile(tile) },
+                                                modifier = Modifier.weight(1f),
+                                                subtitleTrailing = tile.liveDot(liveSyncState, liveSyncPulse),
+                                            ) { GlassTileArt(tile.kind, Modifier.fillMaxSize()) }
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(tiles, key = { it.kind.name }) { tile ->
+                                    LibraryFlatRow(
+                                        title = tile.title,
+                                        subtitle = tile.subtitle,
+                                        onClick = { openTile(tile) },
+                                        subtitleTrailing = tile.liveDot(liveSyncState, liveSyncPulse),
+                                    ) { GlassTileArt(tile.kind, Modifier.fillMaxSize()) }
+                                }
+                            }
+                        }
+                        if (youtubeLibraryError != null) {
+                            item(key = "error") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        youtubeLibraryError,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = onRetryYouTubeLibrary) { Text("Retry") }
+                                }
+                            }
+                        }
+                        if (playlistRows.isEmpty() && !showTiles && youtubeLibraryError == null) {
+                            item(key = "none") {
+                                Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                                    Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                         if (libraryGridView) {
-                            items(tiles.chunked(2)) { pair ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    pair.forEach { tile -> GlassTileCard(tile, Modifier.weight(1f), liveSyncState, liveSyncPulse) { openTile(tile) } }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            items(playlistRows.chunked(3), key = { it.first().key }) { group ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    group.forEach { row ->
+                                        LibraryGridCell(
+                                            title = row.name,
+                                            subtitle = "Playlist • ${row.owner}",
+                                            onClick = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
+                                            modifier = Modifier.weight(1f),
+                                            onLongClick = { itemSheet = row },
+                                        ) { GlassPlaylistMosaic(row, Modifier.fillMaxSize()) }
+                                    }
+                                    repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         } else {
-                            items(tiles) { tile -> GlassTileRow(tile, liveSyncState, liveSyncPulse) { openTile(tile) } }
-                        }
-                    }
-                    if (youtubeLibraryError != null) {
-                        item {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    youtubeLibraryError,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = onRetryYouTubeLibrary) { Text("Retry") }
+                            items(playlistRows, key = { it.key }) { row ->
+                                LibraryFlatRow(
+                                    title = row.name,
+                                    subtitle = "Playlist • ${row.owner}",
+                                    onClick = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
+                                    onLongClick = { itemSheet = row },
+                                    trailing = { GlassIconAction(Icons.Rounded.MoreVert, "More actions for ${row.name}", { itemSheet = row }) },
+                                ) { GlassPlaylistMosaic(row, Modifier.fillMaxSize()) }
                             }
                         }
-                    }
-                    if (playlistRows.isEmpty() && !showTiles && youtubeLibraryError == null) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
-                                Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    if (libraryGridView) {
-                        items(playlistRows.chunked(2), key = { it.first().key }) { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                pair.forEach { row ->
-                                    GlassPlaylistCard(
-                                        row = row,
-                                        modifier = Modifier.weight(1f),
-                                        onOpen = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
-                                        onPlay = { row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist) },
-                                        onShuffle = { row.localPlaylistId?.let(onShufflePlaylist) },
-                                        onRename = { renameTarget = row },
-                                        onDelete = { deleteTarget = row },
-                                    )
-                                }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    } else {
-                        items(playlistRows, key = { it.key }) { row ->
-                            GlassPlaylistRowItem(
-                                row = row,
-                                onOpen = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
-                                onPlay = { row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist) },
-                                onShuffle = { row.localPlaylistId?.let(onShufflePlaylist) },
-                                onRename = { renameTarget = row },
-                                onDelete = { deleteTarget = row },
-                            )
+                        if (showTiles && followedShown.isNotEmpty()) {
+                            item(key = "followed-heading") { LibrarySectionHeading("Followed artists") }
+                            items(followedShown, key = { "artist:" + (it.browseId ?: it.name) }) { artist -> LibraryArtistRow(artist) }
                         }
                     }
                 }
             }
         }
+        LibraryTopChrome(
+            collapsed = collapsed,
+            statusTop = statusTop,
+            searchActive = searchOpen,
+            profileImageUrl = profileImageUrl,
+            onSearch = { searchOpen = !searchOpen; if (!searchOpen) query = "" },
+            onOpenSettings = onOpenSettings,
+            onPlus = { plusOpen = true },
+            plusOpen = plusOpen,
+            onPlusDismiss = { plusOpen = false },
+        ) {
+            DropdownMenuItem(text = { Text("New playlist") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { plusOpen = false; name = ""; creating = true })
+            DropdownMenuItem(text = { Text("Import Spotify CSV") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { plusOpen = false; onImportSpotify() })
+            DropdownMenuItem(text = { Text("History") }, leadingIcon = { Icon(Icons.Rounded.MusicNote, null) }, onClick = { plusOpen = false; onOpenHistory() })
+            DropdownMenuItem(text = { Text("Auto-fix tags") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { plusOpen = false; onAutoFixTags() })
+        }
+    }
+    if (sortSheetOpen) {
+        LibrarySortSheet(
+            selected = sort,
+            onSelect = { sortSheetOpen = false; onLibrarySortChange(it.id) },
+            onDefaultOrder = { sortSheetOpen = false; onLibrarySortChange(LibrarySortOption.CUSTOM.id) },
+            onDismiss = { sortSheetOpen = false },
+        )
+    }
+    itemSheet?.let { row ->
+        LibraryItemSheet(
+            title = row.name,
+            actions = buildList {
+                add(LibrarySheetAction("Play", Icons.Rounded.QueueMusic) {
+                    itemSheet = null
+                    row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist)
+                })
+                if (row.localPlaylistId != null) {
+                    add(LibrarySheetAction("Shuffle", Icons.Rounded.Shuffle) { itemSheet = null; onShufflePlaylist(row.localPlaylistId) })
+                    add(LibrarySheetAction("Rename", Icons.Rounded.Edit) { itemSheet = null; renameTarget = row })
+                    add(LibrarySheetAction("Delete", Icons.Rounded.Delete) { itemSheet = null; deleteTarget = row })
+                }
+            },
+            onDismiss = { itemSheet = null },
+        )
     }
     if (creating) GlassMaterialAlertDialog(
         onDismissRequest = { creating = false },
@@ -756,136 +789,40 @@ private fun glassOpenPlaylist(row: LibraryPlaylistRow, onOpenPlaylist: (Long) ->
 }
 
 @Composable
-private fun GlassTileRow(
-    tile: GlassLibraryTile,
-    liveState: LiveSyncState = LiveSyncState.Disabled,
-    livePulse: Long = 0L,
-    onClick: () -> Unit,
-) {
-    GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusMd), onClick = onClick) {
-        Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassTileArt(tile.kind, Modifier.size(64.dp))
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(tile.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tile.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (tile.kind == GlassTileKind.LIKED) {
-                        Spacer(Modifier.size(6.dp))
-                        LiveDot(liveState, livePulse)
-                    }
-                }
-            }
-        }
-    }
+private fun GlassLibraryTitle() {
+    Text(
+        "Your Library",
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.headlineLarge,
+        fontWeight = FontWeight.Bold,
+        color = LibraryPalette.TextPrimary,
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = 20.sp,
+            maxFontSize = MaterialTheme.typography.headlineLarge.fontSize,
+        ),
+    )
 }
 
-@Composable
-private fun GlassTileCard(
-    tile: GlassLibraryTile,
-    modifier: Modifier = Modifier,
-    liveState: LiveSyncState = LiveSyncState.Disabled,
-    livePulse: Long = 0L,
-    onClick: () -> Unit,
-) {
-    GlassPanel(modifier, RoundedCornerShape(GlassTokens.RadiusMd), onClick = onClick) {
-        Column(Modifier.padding(10.dp)) {
-            GlassTileArt(tile.kind, Modifier.fillMaxWidth().aspectRatio(1f))
-            Text(tile.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tile.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (tile.kind == GlassTileKind.LIKED) {
-                    Spacer(Modifier.size(6.dp))
-                    LiveDot(liveState, livePulse)
-                }
-            }
-        }
-    }
-}
+/** The Liked Songs tile carries the live-sync dot beside its subtitle; the other tiles carry nothing. */
+private fun GlassLibraryTile.liveDot(state: LiveSyncState, pulse: Long): (@Composable () -> Unit)? =
+    if (kind == GlassTileKind.LIKED) ({ LiveDot(state, pulse) }) else null
 
 @Composable
 private fun GlassTileArt(kind: GlassTileKind, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(16.dp)
-    // Library tiles are chrome, not artwork: cream/indigo only. LIKED inverts like a selected chip.
+    val shape = RoundedCornerShape(12.dp)
     val brush = when (kind) {
-        GlassTileKind.LIKED -> Brush.linearGradient(listOf(GlassTokens.Cream, GlassTokens.Cream))
-        GlassTileKind.LOCAL -> Brush.linearGradient(listOf(GlassTokens.Cream20, GlassTokens.Cream6))
-        GlassTileKind.DOWNLOADED -> Brush.linearGradient(listOf(GlassTokens.Cream14, GlassTokens.Cream6))
+        GlassTileKind.LIKED -> Brush.linearGradient(listOf(LibraryPalette.LikedStart, LibraryPalette.LikedEnd))
+        GlassTileKind.LOCAL -> Brush.linearGradient(listOf(LibraryPalette.LocalTile, LibraryPalette.LocalTile))
+        GlassTileKind.DOWNLOADED -> Brush.linearGradient(listOf(LibraryPalette.DownloadedTile, LibraryPalette.DownloadedTile))
     }
-    val iconTint = if (kind == GlassTileKind.LIKED) GlassTokens.Indigo else GlassTokens.Cream
     val icon = when (kind) {
         GlassTileKind.LIKED -> Icons.Rounded.Favorite
         GlassTileKind.LOCAL -> Icons.Rounded.Folder
         GlassTileKind.DOWNLOADED -> Icons.Rounded.Download
     }
-    Box(modifier.clip(shape).background(brush).border(1.dp, GlassTokens.Cream14, shape), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = iconTint, modifier = Modifier.fillMaxSize(0.42f))
-    }
-}
-
-@Composable
-private fun GlassPlaylistRowItem(
-    row: LibraryPlaylistRow,
-    onOpen: () -> Unit,
-    onPlay: () -> Unit,
-    onShuffle: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusMd), onClick = onOpen) {
-        Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassPlaylistMosaic(row, Modifier.size(64.dp))
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(row.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Playlist • ${row.owner}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            GlassPlaylistMenu(row, onPlay, onShuffle, onRename, onDelete)
-        }
-    }
-}
-
-@Composable
-private fun GlassPlaylistCard(
-    row: LibraryPlaylistRow,
-    modifier: Modifier = Modifier,
-    onOpen: () -> Unit,
-    onPlay: () -> Unit,
-    onShuffle: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    GlassPanel(modifier, RoundedCornerShape(GlassTokens.RadiusMd), onClick = onOpen) {
-        Column(Modifier.padding(10.dp)) {
-            GlassPlaylistMosaic(row, Modifier.fillMaxWidth().aspectRatio(1f))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text(row.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Playlist • ${row.owner}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                GlassPlaylistMenu(row, onPlay, onShuffle, onRename, onDelete)
-            }
-        }
-    }
-}
-
-@Composable
-private fun GlassPlaylistMenu(
-    row: LibraryPlaylistRow,
-    onPlay: () -> Unit,
-    onShuffle: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    var expanded by remember(row.key) { mutableStateOf(false) }
-    Box {
-        GlassIconAction(Icons.Rounded.MoreVert, "More actions for ${row.name}", { expanded = true })
-        GlassMenu(expanded, { expanded = false }) {
-            DropdownMenuItem(text = { Text("Play") }, leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) }, onClick = { expanded = false; onPlay() })
-            if (row.localPlaylistId != null) {
-                DropdownMenuItem(text = { Text("Shuffle") }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, onClick = { expanded = false; onShuffle() })
-                DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { expanded = false; onRename() })
-                DropdownMenuItem(text = { Text("Delete") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }, onClick = { expanded = false; onDelete() })
-            }
-        }
+    Box(modifier.clip(shape).background(brush), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = LibraryPalette.TextPrimary, modifier = Modifier.fillMaxSize(0.42f))
     }
 }
 

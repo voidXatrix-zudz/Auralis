@@ -179,10 +179,10 @@ fun SearchScreen(
                         body = "Find songs by title or artist. Results stream over the internet.",
                     )
                 }
-                youtubeLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                youtubeLoading && youtubeResults.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                youtubeError != null -> Column(
+                youtubeError != null && youtubeResults.isEmpty() -> Column(
                     Modifier.weight(1f).fillMaxWidth().padding(28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

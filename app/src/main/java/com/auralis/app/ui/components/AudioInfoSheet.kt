@@ -62,6 +62,10 @@ import com.auralis.app.domain.audio.isLossless
 import com.auralis.app.domain.model.AppSettings
 import com.auralis.app.domain.model.ReplayGainMode
 import com.auralis.app.domain.model.Track
+import com.auralis.app.domain.model.StreamInfo
+import com.auralis.app.domain.model.StreamSource
+import com.auralis.app.domain.model.displayName
+import kotlin.math.roundToInt
 import com.auralis.app.playback.AudioEffectsEngine
 import com.auralis.app.ui.glass.GlassSheet
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +95,7 @@ data class AudioInfoReport(
 
 private const val UNKNOWN = "Not reported by Android"
 private const val KEY_BITS_PER_SAMPLE = "bits-per-sample"
+private const val KEY_PCM_ENCODING = "pcm-encoding"
 
 /**
  * Reads file metadata plus the live Android audio path. Everything is best-effort: any API that is
@@ -101,15 +106,23 @@ suspend fun collectAudioInfo(
     track: Track,
     settings: AppSettings,
     resolvedStream: ResolvedStream? = null,
+    streamInfo: StreamInfo? = null,
 ): AudioInfoReport = withContext(Dispatchers.IO) {
-    val remote = track.isYouTubeTrack()
+    val remote = track.isRemote || track.isYouTubeTrack()
+    val format = if (remote) null else readFormat(context, track.uri)
+    val recordedStreamInfo = if (remote) {
+        streamInfo ?: track.streamInfo ?: StreamInfo(StreamSource.UNKNOWN)
+    } else {
+        localStreamInfo(context, track, streamInfo ?: track.streamInfo, format)
+    }
     // A remote item's URI is an auralis-yt:// marker, not a file: MediaExtractor cannot open it and
     // its real details come from the resolver. Only local files get the tag + extractor pass.
-    val format = if (remote) null else readFormat(context, track.uri)
-    val sampleRate = if (remote) null else (track.sampleRateHz ?: format?.int(MediaFormat.KEY_SAMPLE_RATE))
-    val bitDepth = if (remote) null else (track.bitDepth ?: format?.int(KEY_BITS_PER_SAMPLE))
+    val sampleRate = recordedStreamInfo?.sampleRateHz
+        ?: if (remote) null else (track.sampleRateHz ?: format?.int(MediaFormat.KEY_SAMPLE_RATE))
+    val bitDepth = recordedStreamInfo?.bitDepth ?: if (remote) null else (track.bitDepth ?: format?.int(KEY_BITS_PER_SAMPLE))
     val channels = if (remote) null else (track.channels ?: format?.int(MediaFormat.KEY_CHANNEL_COUNT))
-    val bitrate: Number? = (if (remote) null else (track.bitrateBps ?: format?.int(MediaFormat.KEY_BIT_RATE)))
+    val bitrate: Number? = recordedStreamInfo?.bitrateKbps?.times(1_000)
+        ?: (if (remote) null else (track.bitrateBps ?: format?.int(MediaFormat.KEY_BIT_RATE)))
         ?: resolvedStream?.bitrate
     val durationMs = track.durationMs.takeIf { it > 0 }
         ?: (if (remote) null else format?.long(MediaFormat.KEY_DURATION)?.div(1000L))
@@ -120,12 +133,25 @@ suspend fun collectAudioInfo(
         track.mime.takeIf { it.isNotBlank() } ?: format?.string(MediaFormat.KEY_MIME)
     }
     val lossless = if (remote) resolvedStream?.format == "FLAC" else track.isLossless
-    val codec = if (remote) {
+    val codec = recordedStreamInfo?.codec ?: if (remote) {
         shortCodecLabel(resolvedStream?.codec, resolvedStream?.mimeType)
     } else {
-        track.codec?.takeIf { it.isNotBlank() } ?: mime
+        canonicalAudioCodec(mime)
     }
-    val container = if (remote) resolvedStream?.format.orEmpty() else track.ext
+    val container = recordedStreamInfo?.container?.takeIf { it.isNotBlank() }
+        ?: if (remote) resolvedStream?.format.orEmpty() else track.container ?: track.ext
+    val source = recordedStreamInfo ?: if (remote) {
+        StreamInfo(StreamSource.UNKNOWN)
+    } else StreamInfo(StreamSource.LOCAL)
+    val sourceValue = when {
+        source.source == StreamSource.UNKNOWN && source.qualityLabel == "Resolving…" -> "Resolving…"
+        else -> source.source.displayName()
+    } + if (source.fallbackUsed) "\nFallback from JioSaavn (${source.fallbackReason ?: "stream error"})" else ""
+    val sourceCodec = source.codec ?: codec
+    val sourceBitrate = source.bitrateKbps?.let { "$it kbps" }
+        ?: bitrate?.toLong()?.takeIf { it > 0 }?.let { formatBitrate(it) }
+    val sourceFormat = listOfNotNull(sourceCodec, sourceBitrate, container.uppercase().takeIf { it.isNotBlank() })
+        .joinToString(" · ").ifBlank { container.uppercase().ifBlank { UNKNOWN } }
     val folder = folderName(track.relativePath)
 
     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -166,12 +192,13 @@ suspend fun collectAudioInfo(
             AudioInfoSection(
                 "Source file",
                 listOf(
+                    AudioInfoRow("Source", sourceValue),
                     AudioInfoRow("Quality", when {
                         track.isHiRes -> "Hi-Res lossless"
                         lossless -> "Lossless"
                         else -> "Lossy"
                     }),
-                    AudioInfoRow("Format", container.uppercase().ifBlank { UNKNOWN }),
+                    AudioInfoRow("Format", sourceFormat),
                     AudioInfoRow("Codec / MIME", listOfNotNull(codec, mime).distinct().joinToString(" · ").ifBlank { UNKNOWN }),
                     AudioInfoRow("Sample rate", sampleRate?.let(::formatSampleRate) ?: UNKNOWN),
                     AudioInfoRow("Bit depth", bitDepth?.let { "$it-bit" } ?: UNKNOWN),
@@ -180,7 +207,11 @@ suspend fun collectAudioInfo(
                     AudioInfoRow("Duration", durationMs?.let(::formatDuration) ?: UNKNOWN),
                     AudioInfoRow("File size", if (remote) "Streamed (not a local file)" else formatFileSize(track.sizeBytes)),
                     AudioInfoRow("Compression", if (remote) "Not applicable (stream)" else compression),
-                    AudioInfoRow("Folder name", if (remote) "YouTube Music" else folder),
+                ) + if (remote) emptyList() else listOf(
+                    AudioInfoRow(
+                        "Folder name",
+                        if (source.source == StreamSource.DOWNLOADED) "AURALIS Downloads" else folder,
+                    ),
                 ),
             ),
             AudioInfoSection(
@@ -303,6 +334,106 @@ private fun readFormat(context: Context, uri: String): MediaFormat? {
         runCatching { extractor.release() }
     }
 }
+
+/** Resolves local/downloaded file properties through the same path used by Audio info. */
+suspend fun resolveAudioStreamInfoForTrack(context: Context, track: Track): StreamInfo? = withContext(Dispatchers.IO) {
+    if (track.isRemote || track.isYouTubeTrack()) {
+        track.streamInfo ?: StreamInfo(StreamSource.UNKNOWN)
+    } else {
+        localStreamInfo(context, track, track.streamInfo, readFormat(context, track.uri))
+    }
+}
+
+private data class AudioHeaderInfo(val codec: String?, val bitDepth: Int?, val sampleRateHz: Int?)
+
+private fun localStreamInfo(
+    context: Context,
+    track: Track,
+    provided: StreamInfo?,
+    format: MediaFormat?,
+): StreamInfo {
+    val source = provided?.source ?: StreamSource.LOCAL
+    val header = readAudioHeader(context, Uri.parse(track.uri))
+    val mime = format?.string(MediaFormat.KEY_MIME) ?: track.mime
+    val codec = canonicalAudioCodec(mime)
+        ?: header.codec
+        ?: if (source == StreamSource.DOWNLOADED) canonicalAudioCodec(provided?.codec) else null
+    val bitrateBps = track.bitrateBps?.takeIf { it > 0 } ?: format?.int(MediaFormat.KEY_BIT_RATE)?.takeIf { it > 0 }
+    val pcmDepth = when (format?.int(KEY_PCM_ENCODING)) {
+        AudioFormat.ENCODING_PCM_8BIT -> 8
+        AudioFormat.ENCODING_PCM_16BIT -> 16
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 24
+        AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 32
+        else -> null
+    }
+    val bitDepth = track.bitDepth?.takeIf { it > 0 }
+        ?: format?.int(KEY_BITS_PER_SAMPLE)?.takeIf { it > 0 }
+        ?: pcmDepth
+        ?: header.bitDepth
+    val sampleRate = track.sampleRateHz?.takeIf { it > 0 }
+        ?: format?.int(MediaFormat.KEY_SAMPLE_RATE)?.takeIf { it > 0 }
+        ?: header.sampleRateHz
+    return StreamInfo(
+        source = source,
+        qualityLabel = provided?.qualityLabel,
+        codec = codec,
+        container = provided?.container?.takeIf { it.isNotBlank() } ?: track.container,
+        bitrateKbps = bitrateBps?.let { (it / 1_000.0).roundToInt() }?.takeIf { it > 0 },
+        sampleRateHz = sampleRate,
+        fallbackUsed = provided?.fallbackUsed ?: false,
+        fallbackReason = provided?.fallbackReason,
+        bitDepth = bitDepth,
+    )
+}
+
+private fun readAudioHeader(context: Context, uri: Uri): AudioHeaderInfo {
+    val bytes = runCatching {
+        val input = if (uri.scheme == "file") {
+            uri.path?.let { path -> java.io.File(path).inputStream() }
+        } else {
+            context.contentResolver.openInputStream(uri)
+        } ?: return AudioHeaderInfo(null, null, null)
+        input.use { stream ->
+            val buffer = ByteArray(64 * 1024)
+            var size = 0
+            while (size < buffer.size) {
+                val read = stream.read(buffer, size, buffer.size - size)
+                if (read <= 0) break
+                size += read
+            }
+            buffer.copyOf(size)
+        }
+    }.getOrNull() ?: return AudioHeaderInfo(null, null, null)
+    if (bytes.size >= 42 && bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x66, 0x4c, 0x61, 0x43))) {
+        val blockLength = (u8(bytes[5]) shl 16) or (u8(bytes[6]) shl 8) or u8(bytes[7])
+        if ((u8(bytes[4]) and 0x7f) == 0 && blockLength >= 34) {
+            var packed = 0L
+            for (index in 18..25) packed = (packed shl 8) or u8(bytes[index]).toLong()
+            val sampleRate = (packed ushr 44).toInt().takeIf { it > 0 }
+            val bitDepth = (((packed ushr 36) and 0x1f) + 1).toInt().takeIf { it in 4..32 }
+            return AudioHeaderInfo("FLAC", bitDepth, sampleRate)
+        }
+    }
+    if (bytes.size >= 44 && bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x52, 0x49, 0x46, 0x46)) &&
+        bytes.copyOfRange(8, 12).contentEquals(byteArrayOf(0x57, 0x41, 0x56, 0x45))
+    ) {
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val length = littleEndianInt(bytes, offset + 4).coerceAtLeast(0)
+            if (bytes.copyOfRange(offset, offset + 4).contentEquals(byteArrayOf(0x66, 0x6d, 0x74, 0x20)) && length >= 16 && offset + 24 <= bytes.size) {
+                return AudioHeaderInfo("WAV", littleEndianShort(bytes, offset + 22).takeIf { it > 0 }, null)
+            }
+            if (length > bytes.size) break
+            offset += 8 + length + (length and 1)
+        }
+    }
+    return AudioHeaderInfo(null, null, null)
+}
+
+private fun u8(value: Byte): Int = value.toInt() and 0xff
+private fun littleEndianShort(bytes: ByteArray, offset: Int): Int = u8(bytes[offset]) or (u8(bytes[offset + 1]) shl 8)
+private fun littleEndianInt(bytes: ByteArray, offset: Int): Int =
+    u8(bytes[offset]) or (u8(bytes[offset + 1]) shl 8) or (u8(bytes[offset + 2]) shl 16) or (u8(bytes[offset + 3]) shl 24)
 
 private fun MediaFormat.int(key: String): Int? = runCatching { getInteger(key) }.getOrNull()
 private fun MediaFormat.long(key: String): Long? = runCatching { getLong(key) }.getOrNull()
@@ -452,6 +583,7 @@ fun AudioInfoSheet(
     track: Track,
     settings: AppSettings,
     resolvedStream: ResolvedStream? = null,
+    streamInfo: StreamInfo? = null,
     onDismiss: () -> Unit,
     onOpenAnalysis: () -> Unit,
 ) {
@@ -464,10 +596,10 @@ fun AudioInfoSheet(
 
     // Re-reads when the stream resolves later (resolvedStream is a key), so a sheet opened before the
     // URL was ready updates to the real format instead of staying stuck on its placeholder.
-    LaunchedEffect(track.id, resolvedStream, settings.eqEnabled, settings.replayGain) {
+    LaunchedEffect(track.id, resolvedStream, streamInfo, settings.eqEnabled, settings.replayGain) {
         report = null
         error = null
-        runCatching { collectAudioInfo(context, track, settings, resolvedStream) }
+        runCatching { collectAudioInfo(context, track, settings, resolvedStream, streamInfo) }
             .onSuccess { report = it }
             .onFailure { error = it.localizedMessage ?: "Could not read audio information" }
     }

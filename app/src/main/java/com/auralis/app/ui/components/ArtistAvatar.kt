@@ -69,9 +69,12 @@ fun ArtistAvatar(
     var resolved by remember(name, browseId, imageUrl) {
         mutableStateOf(imageUrl?.takeIf { it.isNotBlank() })
     }
-    LaunchedEffect(name, browseId, imageUrl) {
+    var fallbackAttempted by remember(name, browseId, imageUrl) { mutableStateOf(false) }
+    LaunchedEffect(name, browseId, imageUrl, fallbackAttempted) {
         if (resolved == null && name.isNotBlank()) {
-            resolved = runCatching { resolver.resolve(name, browseId, imageUrl) }.getOrNull()
+            resolved = runCatching {
+                resolver.resolve(name, browseId, if (fallbackAttempted) null else imageUrl)
+            }.getOrNull()
         }
     }
 
@@ -118,6 +121,12 @@ fun ArtistAvatar(
                 contentDescription = "Photo of $name",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = {
+                    if (!fallbackAttempted && !imageUrl.isNullOrBlank() && url == imageUrl) {
+                        fallbackAttempted = true
+                        resolved = null
+                    }
+                },
             )
         }
     }

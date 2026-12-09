@@ -97,6 +97,7 @@ class AppContainer(context: Context) {
             database.providerCacheDao(),
             settings,
             youtubeHttp,
+            jioSaavn,
         )
     }
     /** Online metadata providers (MusicBrainz, Deezer, iTunes, Last.fm); enabled set read per call. */
@@ -178,6 +179,8 @@ class AppContainer(context: Context) {
             signatureTimestamp = { youtubeJsEngine.signatureTimestamp() },
         )
     }
+    val jioSaavn by lazy { com.auralis.app.data.provider.jiosaavn.JioSaavnProvider(youtubeHttp) }
+    val youtubeMusicProvider by lazy { com.auralis.app.data.provider.youtube.YouTubeMusicProvider(youtube) }
     /**
      * Reports plays to the account history from an application-level scope, so reporting survives a
      * locked screen or a swiped-away task. One instance for the whole process.
