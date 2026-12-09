@@ -10,10 +10,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -46,8 +51,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +71,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -307,6 +319,7 @@ fun AppDock(
     /** Draws a small accent dot on the Settings slot while a release update is available. */
     showSettingsBadge: Boolean = false,
     artworkUri: Any? = null,
+    onMiniArtBounds: (Rect) -> Unit = {},
     /** The player sheet: the mini cover docks the player's artwork, and the pill can be pulled up. */
     sheet: PlayerSheetState? = null,
 ) {
@@ -326,6 +339,7 @@ fun AppDock(
             onExpand = onExpand,
             glass = glass,
             artworkUri = artworkUri,
+            onMiniArtBounds = onMiniArtBounds,
             sheet = sheet,
         )
         return
@@ -419,6 +433,7 @@ fun AppDock(
                 nextAlpha = nextAlpha,
                 nextProgress = (p * 2f).coerceIn(0f, 1f),
                 artworkUri = artworkUri,
+                onArtBounds = onMiniArtBounds,
                 sheet = sheet,
             )
         },
@@ -560,27 +575,48 @@ private fun DockNavPill(
         } else {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val slotWidth = maxWidth / items.size
+                val slotWidthPx = with(LocalDensity.current) { slotWidth.toPx() }.coerceAtLeast(1f)
                 val selectedIndex = items.indexOfFirst { it.tab == selected }
+                var dragFraction by remember { mutableStateOf<Float?>(null) }
+                val isSwiping = dragFraction != null
+                val haptic = LocalHapticFeedback.current
+                val popScale by animateFloatAsState(
+                    targetValue = if (isSwiping && !reduceMotion) 1.12f else 1f,
+                    animationSpec = if (reduceMotion) snap() else AuralisMotion.springMedium,
+                    label = "dockCapsulePop",
+                )
+                val popLiftPx by animateFloatAsState(
+                    targetValue = if (isSwiping && !reduceMotion) with(LocalDensity.current) { (-2.5).dp.toPx() } else 0f,
+                    animationSpec = if (reduceMotion) snap() else AuralisMotion.springMedium,
+                    label = "dockCapsuleLift",
+                )
+                val targetIndex = dragFraction ?: if (selectedIndex >= 0) selectedIndex.toFloat() else 0f
                 val slide by animateFloatAsState(
-                    targetValue = if (selectedIndex >= 0) selectedIndex.toFloat() else 0f,
-                    animationSpec = slideSpec,
+                    targetValue = targetIndex,
+                    animationSpec = if (isSwiping) spring(dampingRatio = 0.78f, stiffness = 520f) else spring(dampingRatio = 0.72f, stiffness = 260f),
                     label = "dockCapsuleSlide",
                 )
                 val capsuleAlpha by animateFloatAsState(
-                    targetValue = if (selectedIndex >= 0) 1f else 0f,
+                    targetValue = if (selectedIndex >= 0 || isSwiping) 1f else 0f,
                     animationSpec = slideSpec,
                     label = "dockCapsuleAlpha",
                 )
+                val activeDisplayIndex = dragFraction?.roundToInt()?.coerceIn(0, items.lastIndex) ?: selectedIndex
                 if (capsuleAlpha > 0.01f) {
                     Box(
                         Modifier
                             .fillMaxHeight()
                             .width(slotWidth)
                             .offset(x = slotWidth * slide)
-                            .graphicsLayer { alpha = capsuleAlpha }
+                            .graphicsLayer {
+                                alpha = capsuleAlpha
+                                scaleX = popScale
+                                scaleY = popScale
+                                translationY = popLiftPx
+                            }
                             .padding(3.dp)
                             .shadow(
-                                elevation = 10.dp,
+                                elevation = if (isSwiping) 14.dp else 10.dp,
                                 shape = CircleShape,
                                 clip = false,
                                 ambientColor = Color.Black.copy(alpha = 0.28f),
@@ -597,9 +633,27 @@ private fun DockNavPill(
                             ),
                     )
                 }
-                Row(Modifier.fillMaxSize()) {
-                    items.forEach { item ->
-                        val active = item.tab == selected
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .dockPillSwipeGesture(
+                            enabled = clickable,
+                            itemCount = items.size,
+                            slotWidthPx = slotWidthPx,
+                            onDragStart = { fraction ->
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                dragFraction = fraction
+                            },
+                            onDrag = { fraction -> dragFraction = fraction },
+                            onDragEnd = { targetIdx ->
+                                dragFraction = null
+                                items.getOrNull(targetIdx)?.let { onSelectTab(it.tab) }
+                            },
+                            onDragCancel = { dragFraction = null },
+                        ),
+                ) {
+                    items.forEachIndexed { index, item ->
+                        val active = index == activeDisplayIndex
                         val interaction = remember { MutableInteractionSource() }
                         val tint by animateColorAsState(
                             targetValue = if (active) activeTint else unselected,
@@ -740,6 +794,7 @@ private fun DockMiniPill(
     nextAlpha: Float,
     nextProgress: Float,
     artworkUri: Any? = null,
+    onArtBounds: (Rect) -> Unit = {},
     sheet: PlayerSheetState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -787,10 +842,9 @@ private fun DockMiniPill(
         ) {
             ArtworkImage(
                 track = track,
-                // The cover the player's artwork flies to and from: reports where it is and
-                // steps aside (alpha 0) while the flying artwork is on top of it.
                 modifier = Modifier
                     .size(if (isGlass) DockDimens.MiniArtSize else 44.dp)
+                    .onGloballyPositioned { coords -> onArtBounds(coords.boundsInRoot()) }
                     .playerDockMiniArt(sheet?.dock, 12.dp),
                 shape = RoundedCornerShape(12.dp),
                 artUri = artworkUri,
@@ -1015,6 +1069,7 @@ private fun GlassDock(
     onExpand: () -> Unit,
     glass: DockGlassStyle,
     artworkUri: Any? = null,
+    onMiniArtBounds: (Rect) -> Unit = {},
     sheet: PlayerSheetState? = null,
 ) {
     val p = progress().coerceIn(0f, 1f)
@@ -1080,6 +1135,7 @@ private fun GlassDock(
                 nextAlpha = (1f - p * 1.6f).coerceIn(0f, 1f),
                 nextProgress = (p * 2f).coerceIn(0f, 1f),
                 artworkUri = artworkUri,
+                onArtBounds = onMiniArtBounds,
                 sheet = sheet,
             )
         },
@@ -1152,23 +1208,42 @@ private fun GlassNavPill(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val slot = maxWidth / GlassDockItems.size
+            val slotPx = with(LocalDensity.current) { slot.toPx() }.coerceAtLeast(1f)
+            var dragFraction by remember { mutableStateOf<Float?>(null) }
+            val isSwiping = dragFraction != null
+            val haptic = LocalHapticFeedback.current
+            val popScale by animateFloatAsState(
+                targetValue = if (isSwiping && !reduceMotion) 1.14f else 1f,
+                animationSpec = if (reduceMotion) snap() else AuralisMotion.springMedium,
+                label = "glassLensPop",
+            )
+            val popLiftPx by animateFloatAsState(
+                targetValue = if (isSwiping && !reduceMotion) with(LocalDensity.current) { (-3).dp.toPx() } else 0f,
+                animationSpec = if (reduceMotion) snap() else AuralisMotion.springMedium,
+                label = "glassLensLift",
+            )
+            val targetIndex = dragFraction ?: if (selectedIndex >= 0) selectedIndex.toFloat() else 0f
             val slide by animateFloatAsState(
-                targetValue = if (selectedIndex >= 0) selectedIndex.toFloat() else 0f,
-                animationSpec = slideSpec,
+                targetValue = targetIndex,
+                animationSpec = if (isSwiping) spring(dampingRatio = 0.78f, stiffness = 520f) else spring(dampingRatio = 0.72f, stiffness = 260f),
                 label = "glassLensSlide",
             )
-            val targetIndex = if (selectedIndex >= 0) selectedIndex.toFloat() else 0f
-            // 5-8% stretch in the direction of travel, decaying as the lens lands.
-            val stretch = 1f + 0.07f * abs(slide - targetIndex).coerceIn(0f, 1f)
-            if (selectedIndex >= 0) {
+            // Silky liquid stretch in the direction of travel, decaying smoothly as the lens settles.
+            val stretch = 1f + 0.14f * abs(slide - targetIndex).coerceIn(0f, 1.2f)
+            val activeDisplayIndex = dragFraction?.roundToInt()?.coerceIn(0, GlassDockItems.lastIndex) ?: selectedIndex
+            if (selectedIndex >= 0 || isSwiping) {
                 Box(
                     Modifier
                         .fillMaxHeight()
                         .width(slot)
                         .offset(x = slot * slide)
-                        .graphicsLayer { scaleX = stretch }
+                        .graphicsLayer {
+                            scaleX = stretch * popScale
+                            scaleY = popScale
+                            translationY = popLiftPx
+                        }
                         .shadow(
-                            elevation = 8.dp,
+                            elevation = if (isSwiping) 14.dp else 8.dp,
                             shape = CircleShape,
                             clip = false,
                             ambientColor = Color.Black.copy(alpha = 0.16f),
@@ -1179,9 +1254,27 @@ private fun GlassNavPill(
                         .glassBubble(CircleShape),
                 )
             }
-            Row(Modifier.fillMaxSize()) {
-                GlassDockItems.forEach { item ->
-                    val active = item.tab == selected
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .dockPillSwipeGesture(
+                        enabled = enabled,
+                        itemCount = GlassDockItems.size,
+                        slotWidthPx = slotPx,
+                        onDragStart = { fraction ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            dragFraction = fraction
+                        },
+                        onDrag = { fraction -> dragFraction = fraction },
+                        onDragEnd = { targetIdx ->
+                            dragFraction = null
+                            GlassDockItems.getOrNull(targetIdx)?.let { onSelectTab(it.tab) }
+                        },
+                        onDragCancel = { dragFraction = null },
+                    ),
+            ) {
+                GlassDockItems.forEachIndexed { index, item ->
+                    val active = index == activeDisplayIndex
                     val interaction = remember { MutableInteractionSource() }
                     val press = pressScale(interaction)
                     val tint by animateColorAsState(
@@ -1288,4 +1381,85 @@ private fun GlassCircleButton(
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
+
+/**
+ * Enables smooth hold-and-swipe or horizontal-drag selection across the dock pill.
+ * Tapping quickly (< 150ms without exceeding touch slop) leaves events unconsumed so normal
+ * per-slot [clickable] handlers work as expected. Holding or dragging horizontally pops up the
+ * liquid pill and tracks the finger smoothly across slots until release.
+ */
+@Composable
+private fun Modifier.dockPillSwipeGesture(
+    enabled: Boolean,
+    itemCount: Int,
+    slotWidthPx: Float,
+    onDragStart: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: (Int) -> Unit,
+    onDragCancel: () -> Unit,
+): Modifier {
+    if (!enabled || itemCount <= 1 || slotWidthPx <= 0f) return this
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+
+    return pointerInput(enabled, itemCount, slotWidthPx) {
+            val maxIdx = (itemCount - 1).toFloat()
+            fun fractionFor(x: Float): Float = ((x / slotWidthPx) - 0.5f).coerceIn(0f, maxIdx)
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val slop = viewConfiguration.touchSlop
+                var lastX = down.position.x
+                var swiping = false
+                val holdDeadline = System.currentTimeMillis() + 140L
+
+                while (true) {
+                    val timeoutMs = (holdDeadline - System.currentTimeMillis()).coerceAtLeast(1L)
+                    val event = withTimeoutOrNull(timeoutMs) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                    if (event == null) {
+                        // Hold threshold elapsed while finger is still down: pop up the liquid lens!
+                        swiping = true
+                        currentOnDragStart(fractionFor(lastX))
+                        break
+                    }
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                    if (change == null || !change.pressed) {
+                        // Quick tap released before hold/drag: let child clickable handle it.
+                        return@awaitEachGesture
+                    }
+                    lastX = change.position.x
+                    if (abs(lastX - down.position.x) > slop) {
+                        change.consume()
+                        swiping = true
+                        currentOnDragStart(fractionFor(lastX))
+                        break
+                    }
+                }
+
+                if (swiping) {
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) {
+                                change?.consume()
+                                val targetIdx = fractionFor(lastX).roundToInt().coerceIn(0, itemCount - 1)
+                                currentOnDragEnd(targetIdx)
+                                break
+                            }
+                            change.consume()
+                            lastX = change.position.x
+                            currentOnDrag(fractionFor(lastX))
+                        }
+                    } catch (_: Throwable) {
+                        currentOnDragCancel()
+                    }
+                }
+            }
+    }
+}
+
 

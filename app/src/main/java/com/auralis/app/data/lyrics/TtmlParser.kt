@@ -13,35 +13,106 @@ internal object TtmlParser {
     private val pBlock = Regex("(?s)<p\\b([^>]*)>(.*?)</p>", RegexOption.IGNORE_CASE)
     private val spanBlock = Regex("(?s)<span\\b([^>]*)>(.*?)</span>", RegexOption.IGNORE_CASE)
     private val beginAttr = Regex("\\bbegin\\s*=\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+    private val endAttr = Regex("\\bend\\s*=\\s*\"([^\"]*)\"", RegexOption.IGNORE_CASE)
     private val anyTag = Regex("<[^>]+>")
     private val whitespace = Regex("\\s+")
+
+    private data class SpanToken(
+        val startMs: Long,
+        val endMs: Long?,
+        val text: String,
+        val joinsNext: Boolean,
+    )
 
     /** Enhanced-LRC text, or null when [ttml] is blank or carries no timed lines. */
     fun parse(ttml: String?): String? {
         if (ttml.isNullOrBlank()) return null
         val lines = mutableListOf<String>()
         for (match in pBlock.findAll(ttml)) {
-            val lineStart = timeOf(beginAttr.find(match.groupValues[1])?.groupValues?.get(1)) ?: continue
+            val attrs = match.groupValues[1]
+            val lineStart = timeOf(beginAttr.find(attrs)?.groupValues?.get(1)) ?: continue
+            val lineEnd = timeOf(endAttr.find(attrs)?.groupValues?.get(1))?.takeIf { it > lineStart }
             val inner = match.groupValues[2]
-            val words = spanBlock.findAll(inner).mapNotNull { span ->
-                val start = timeOf(beginAttr.find(span.groupValues[1])?.groupValues?.get(1))
-                    ?: return@mapNotNull null
-                val text = decode(span.groupValues[2]).trim()
-                if (text.isEmpty()) null else start to text
-            }.toList()
+            val tokens = extractSpanTokens(inner)
             val text = plain(inner)
             lines += when {
                 text.isEmpty() -> "[${lrcTimestamp(lineStart)}]"
-                words.isNotEmpty() -> buildString {
+                tokens.isNotEmpty() -> buildString {
                     append('[').append(lrcTimestamp(lineStart)).append(']')
-                    words.forEach { (time, word) ->
-                        append('<').append(lrcTimestamp(time)).append('>').append(word).append(' ')
+                    tokens.forEachIndexed { index, token ->
+                        append('<').append(lrcTimestamp(token.startMs)).append('>').append(token.text)
+                        if (token.endMs != null && token.endMs > token.startMs) {
+                            append('<').append(lrcTimestamp(token.endMs)).append('>')
+                        }
+                        if (!token.joinsNext && index < tokens.lastIndex) {
+                            append(' ')
+                        }
                     }
-                }.trimEnd()
-                else -> "[${lrcTimestamp(lineStart)}]$text"
+                    if (lineEnd != null) {
+                        val lastTokenEnd = tokens.last().endMs
+                        if (lastTokenEnd == null || lineEnd != lastTokenEnd) {
+                            append('<').append(lrcTimestamp(lineEnd)).append('>')
+                        }
+                    }
+                }
+                else -> buildString {
+                    append('[').append(lrcTimestamp(lineStart)).append(']').append(text)
+                    if (lineEnd != null) {
+                        append('<').append(lrcTimestamp(lineEnd)).append('>')
+                    }
+                }
             }
         }
         return lines.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    }
+
+    private fun extractSpanTokens(inner: String): List<SpanToken> {
+        val rawMatches = spanBlock.findAll(inner).toList()
+        if (rawMatches.isEmpty()) return emptyList()
+
+        data class RawSpan(
+            val range: IntRange,
+            val startMs: Long,
+            val endMs: Long?,
+            val trimmed: String,
+            val hasLeadingSpace: Boolean,
+            val hasTrailingSpace: Boolean,
+        )
+
+        val timed = rawMatches.mapNotNull { span ->
+            val attrs = span.groupValues[1]
+            val start = timeOf(beginAttr.find(attrs)?.groupValues?.get(1)) ?: return@mapNotNull null
+            val end = timeOf(endAttr.find(attrs)?.groupValues?.get(1))?.takeIf { it > start }
+            val decoded = decode(span.groupValues[2].replace(anyTag, ""))
+            val trimmed = decoded.replace(whitespace, " ").trim()
+            if (trimmed.isEmpty()) return@mapNotNull null
+            RawSpan(
+                range = span.range,
+                startMs = start,
+                endMs = end,
+                trimmed = trimmed,
+                hasLeadingSpace = decoded.firstOrNull()?.isWhitespace() == true,
+                hasTrailingSpace = decoded.lastOrNull()?.isWhitespace() == true,
+            )
+        }
+        if (timed.isEmpty()) return emptyList()
+
+        return timed.mapIndexed { index, current ->
+            val next = timed.getOrNull(index + 1)
+            val joinsNext = if (next == null) {
+                false
+            } else {
+                val between = decode(inner.substring(current.range.last + 1, next.range.first).replace(anyTag, ""))
+                val hasGapSpace = between.any { it.isWhitespace() }
+                !current.hasTrailingSpace && !next.hasLeadingSpace && !hasGapSpace
+            }
+            SpanToken(
+                startMs = current.startMs,
+                endMs = current.endMs,
+                text = current.trimmed,
+                joinsNext = joinsNext,
+            )
+        }
     }
 
     /** Text of a `<p>`/`<span>` with its tags removed and XML entities decoded. */

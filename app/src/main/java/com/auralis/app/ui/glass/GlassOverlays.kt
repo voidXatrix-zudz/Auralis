@@ -99,6 +99,7 @@ fun GlassMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     maxHeight: Dp = 420.dp,
+    tintOverride: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (LocalThemeStyle.current != ThemeStyle.GLASSMORPHIC) {
@@ -110,7 +111,7 @@ fun GlassMenu(
 
     val portal = LocalGlassPortal.current
     if (portal != null && portal.hostView === LocalView.current) {
-        GlassPortalMenu(portal, expanded, onDismissRequest, maxHeight, content)
+        GlassPortalMenu(portal, expanded, onDismissRequest, maxHeight, tintOverride = tintOverride, content = content)
         return
     }
 

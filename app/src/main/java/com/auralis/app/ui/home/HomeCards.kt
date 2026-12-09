@@ -83,16 +83,16 @@ fun TopPickCard(
                 track = pick.track,
                 artUri = pick.imageUrl,
                 shape = RectangleShape,
+                neutralPlaceholder = true,
                 modifier = Modifier.fillMaxSize(),
                 onArtworkSettled = { artSettled = true },
             )
-            !pick.imageUrl.isNullOrBlank() -> AsyncImage(
-                model = pick.imageUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onSuccess = { artSettled = true },
-                onError = { artSettled = true },
-                modifier = Modifier.fillMaxSize().background(HomeCardPalette.Placeholder),
+            !pick.imageUrl.isNullOrBlank() -> ArtworkImage(
+                artUri = pick.imageUrl,
+                shape = RectangleShape,
+                neutralPlaceholder = true,
+                modifier = Modifier.fillMaxSize(),
+                onArtworkSettled = { artSettled = true },
             )
             else -> MoodArtwork(seed = pick.accentSeed, base = base, modifier = Modifier.fillMaxSize())
         }
@@ -170,10 +170,10 @@ fun LibraryTile(tile: LibraryTileData, style: HomeStyle, modifier: Modifier = Mo
                     shape = shape,
                     modifier = Modifier.fillMaxSize(),
                 )
-                !tile.coverUrl.isNullOrBlank() -> AsyncImage(
-                    model = tile.coverUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+                !tile.coverUrl.isNullOrBlank() -> ArtworkImage(
+                    artUri = tile.coverUrl,
+                    shape = shape,
+                    neutralPlaceholder = true,
                     modifier = Modifier.fillMaxSize(),
                 )
                 else -> Icon(

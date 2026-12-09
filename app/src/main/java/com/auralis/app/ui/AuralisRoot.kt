@@ -5,6 +5,9 @@ import com.auralis.app.domain.model.ThemeStyle
 import com.auralis.app.ui.theme.LocalThemeStyle
 import com.auralis.app.ui.theme.AuralisTheme
 import com.auralis.app.ui.theme.LyricsFontPreloader
+import com.auralis.app.ui.lyrics.LocalLyricsFontFamily
+import com.auralis.app.ui.lyrics.LocalLyricsFontResolver
+import com.auralis.app.ui.lyrics.createAndroidLyricsFontResolver
 import com.auralis.app.ui.components.AuralisBackdrop
 import com.auralis.app.ui.glass.GlassTopBar
 import com.auralis.app.ui.glass.GlassPageLayer
@@ -54,11 +57,28 @@ import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.CancellationException
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import com.auralis.app.ui.theme.AuralisMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -491,7 +511,21 @@ fun AuralisRoot(viewModel: AppViewModel) {
             onGlassOutlinesChange = viewModel::setGlassOutlines,
         )
 
-        BackHandler(enabled = nowPlayingOpen || nav.stack.isNotEmpty()) { if (nowPlayingOpen) nowPlayingOpen = false else viewModel.back() }
+        var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+        var predictiveBackEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+        PredictiveBackHandler(enabled = nowPlayingOpen || nav.stack.isNotEmpty()) { progress ->
+            try {
+                progress.collect { backEvent ->
+                    predictiveBackProgress = backEvent.progress
+                    predictiveBackEdge = backEvent.swipeEdge
+                }
+                predictiveBackProgress = 0f
+                if (nowPlayingOpen) nowPlayingOpen = false else viewModel.back()
+            } catch (e: CancellationException) {
+                predictiveBackProgress = 0f
+                throw e
+            }
+        }
 
         val effectiveProfile = remember(profile, settings.reduceBlurAndEffects) {
             if (settings.reduceBlurAndEffects) {
@@ -520,8 +554,12 @@ fun AuralisRoot(viewModel: AppViewModel) {
             profile = profile,
             performanceReason = performanceReason,
         ) {
+        val lyricsFontResolver = remember { createAndroidLyricsFontResolver() }
+        val activeLyricsFont = lyricsFontResolver(settings.lyricsSettings.fontChoice)
         CompositionLocalProvider(
             LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalLyricsFontResolver provides lyricsFontResolver,
+            LocalLyricsFontFamily provides activeLyricsFont,
             LocalGlassDrag provides glassDrag,
             LocalGlassOverlay provides glassOverlay,
             LocalGlassPortal provides if (glassLayerEnabled) glassPortal else null,
@@ -543,44 +581,82 @@ fun AuralisRoot(viewModel: AppViewModel) {
                 onVisible = viewModel::requestMetadata,
                 onHidden = viewModel::releaseMetadata,
             )
-            // Open/close progress for the player sheet (0 = collapsed into the mini-player, 1 = open).
+            val lastOpenTrack = remember { mutableStateOf(currentTrack) }
+            if (currentTrack != null) lastOpenTrack.value = currentTrack
+            val activePlayerTrack = currentTrack ?: lastOpenTrack.value
+            var miniArtBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+
             val playerSheet = rememberPlayerSheetState(
                 open = nowPlayingOpen && currentTrack != null,
                 reduceMotion = transitionScale == 0f,
             )
-                Box(Modifier.fillMaxSize().recedeBehindPlayer(playerSheet).nestedScroll(dockScroll)) {
+            Box(Modifier.fillMaxSize().recedeBehindPlayer(playerSheet).nestedScroll(dockScroll)) {
                     // the wallpaper and every page are recorded into ONE layer carrying an
                     // opaque canvas . It is attached to the page container only; the dock,
                     // mini-player and Search circle are drawn above it as siblings , so
                     // they sample the finished frame instead of themselves.
+                    val settingsBackdrop = if (glassLayerEnabled) {
+                        rememberLayerBackdrop(onDraw = OpaqueLayerOnDraw)
+                    } else {
+                        null
+                    }
                     Box(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (glassLayerEnabled) Modifier.layerBackdrop(appBackdrop) else Modifier,
+                                if (glassLayerEnabled && !(nowPlayingOpen && currentTrack != null)) {
+                                    Modifier.layerBackdrop(appBackdrop)
+                                } else {
+                                    Modifier
+                                },
                             ),
                     ) {
+                        // Separate background-only recording layer so Settings panels can sample
+                        // and blur the live wallpaper/ambient backdrop without self-sampling.
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (settingsBackdrop != null) Modifier.layerBackdrop(settingsBackdrop) else Modifier,
+                                ),
+                        ) {
+                            if (settings.themeStyle == ThemeStyle.GLASSMORPHIC &&
+                                settings.playerBackground != PlayerBackground.NONE
+                            ) {
+                                Crossfade(
+                                    targetState = settings.playerBackground,
+                                    animationSpec = AuralisMotion.tweenCreamy(AuralisMotion.Slow),
+                                    modifier = Modifier.fillMaxSize(),
+                                    label = "appBackground",
+                                ) { background -> PlayerBackgroundImage(background) }
+                            } else if (settings.themeStyle == ThemeStyle.GLASSMORPHIC) {
+                                val artTint = currentTrack?.artColor?.let { androidx.compose.ui.graphics.Color(it) }
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.radialGradient(
+                                                colors = listOf(
+                                                    (artTint ?: com.auralis.app.ui.theme.GlassTokens.Indigo).copy(alpha = 0.52f),
+                                                    com.auralis.app.ui.theme.GlassTokens.Indigo.copy(alpha = 0.28f),
+                                                    com.auralis.app.ui.theme.GlassTokens.Canvas,
+                                                ),
+                                            ),
+                                        ),
+                                )
+                            }
+                        }
                         // Page surfaces are part of the layer being recorded. Letting them sample
                         // that same layer can re-enter its RenderNode and crash the renderer.
                         // Dock siblings remain outside this provider and keep the live backdrop.
-                        CompositionLocalProvider(LocalAppBackdrop provides null) {
-                        // App-wide chosen player background (Glass theme only): drawn once behind
-                        // every pushed screen and tab, fixed while content scrolls, INSIDE the
-                        // recorded layer so glass samples the wallpaper too .
-                        if (settings.themeStyle == ThemeStyle.GLASSMORPHIC &&
-                            settings.playerBackground != PlayerBackground.NONE
-                        ) {
-                            Crossfade(
-                                targetState = settings.playerBackground,
-                                animationSpec = AuralisMotion.tweenCreamy(AuralisMotion.Slow),
-                                modifier = Modifier.fillMaxSize(),
-                                label = "appBackground",
-                            ) { background -> PlayerBackgroundImage(background) }
+                        val pageBackdrop = if (nav.top?.isSettingsDestination == true || nav.tab == Tab.SETTINGS) {
+                            settingsBackdrop
+                        } else {
+                            null
                         }
-                        // Home and the Glass Library own their top bar and draw edge-to-edge behind
-                        // the status bar; every other tab keeps the shared inset.
                         val ownsTopEdge = nav.top == null &&
                             (nav.tab == Tab.HOME || (nav.tab == Tab.LIBRARY && settings.themeStyle == ThemeStyle.GLASSMORPHIC))
+                        CompositionLocalProvider(LocalAppBackdrop provides pageBackdrop) {
                         Column(
                             Modifier
                                 .fillMaxSize()
@@ -607,6 +683,17 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                 // Normal keeps its opaque, padded-below-dock layout.
                                 modifier = Modifier
                                     .weight(1f)
+                                    .graphicsLayer {
+                                        val p = if (!nowPlayingOpen && nav.stack.isNotEmpty()) predictiveBackProgress else 0f
+                                        if (p > 0f) {
+                                            val s = 1f - 0.06f * p
+                                            val dir = if (predictiveBackEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                                            scaleX = s
+                                            scaleY = s
+                                            translationX = dir * p * 42.dp.toPx()
+                                            alpha = 1f - 0.15f * p
+                                        }
+                                    }
                                     .then(if (dockStyle == DockStyle.GLASS) Modifier else Modifier.dockBottomSpace(dockScroll, currentTrack != null)),
                                 label = "screen",
                             ) { state ->
@@ -908,15 +995,17 @@ fun AuralisRoot(viewModel: AppViewModel) {
                         onExpand = { if (dockStyle == DockStyle.GLASS) dockScroll.expand() },
                         showSettingsBadge = updateState.available != null,
                         artworkUri = playbackState.artworkUri,
+                        onMiniArtBounds = { miniArtBounds = it },
                         sheet = playerSheet,
                     )
                 }
 
             if (playerSheet.isVisible && currentTrack != null) {
                 PlayerSheet(state = playerSheet, onDragDismiss = { nowPlayingOpen = false }) {
-                // The player is recorded into this backdrop. Its own glass surfaces must not sample
-                // the layer they are recording; the dock remains outside and can sample it safely.
-                CompositionLocalProvider(LocalAppBackdrop provides null) {
+                CompositionLocalProvider(
+                    LocalAppBackdrop provides null,
+                    com.auralis.app.ui.screens.LocalMiniPlayerArtBounds provides miniArtBounds,
+                ) {
                 NowPlayingScreen(
                     track = currentTrack,
                     queue = queuedTracks,
@@ -973,7 +1062,18 @@ fun AuralisRoot(viewModel: AppViewModel) {
                     // background instead of falling back to a flat tint.
                     // Not recorded into the app layer any more: the pages stay composed behind the
                     // sheet (and keep their scroll position), and own that layer alone.
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = predictiveBackProgress
+                            if (p > 0f) {
+                                val s = 1f - 0.08f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = p * 72.dp.toPx()
+                                alpha = 1f - 0.18f * p
+                            }
+                        },
                 )
                 } // end CompositionLocalProvider(LocalAppBackdrop = null)
                 }
@@ -1033,6 +1133,113 @@ fun AuralisRoot(viewModel: AppViewModel) {
                     savedSession = youtubeAuth,
                     forceSignIn = youtubeForceSignIn,
                 )
+            }
+
+            AnimatedVisibility(
+                visible = nowPlayingOpen && activePlayerTrack != null,
+                enter = if (transitionScale == 0f) {
+                    EnterTransition.None
+                } else {
+                    slideInVertically(
+                        animationSpec = tween((360 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
+                        initialOffsetY = { (it * 0.28f).toInt() },
+                    ) + scaleIn(
+                        animationSpec = tween((360 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
+                        initialScale = 0.92f,
+                        transformOrigin = TransformOrigin(0.5f, 0.92f),
+                    ) + fadeIn(
+                        animationSpec = tween((240 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
+                    )
+                },
+                exit = if (transitionScale == 0f) {
+                    ExitTransition.None
+                } else {
+                    slideOutVertically(
+                        animationSpec = tween((280 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
+                        targetOffsetY = { (it * 0.25f).toInt() },
+                    ) + scaleOut(
+                        animationSpec = tween((280 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0.92f),
+                    ) + fadeOut(
+                        animationSpec = tween((200 * transitionScale).toInt().coerceAtLeast(1), easing = AuralisMotion.Creamy),
+                    )
+                },
+            ) {
+                val playerTrack = activePlayerTrack ?: return@AnimatedVisibility
+                CompositionLocalProvider(
+                    LocalAppBackdrop provides null,
+                    com.auralis.app.ui.screens.LocalMiniPlayerArtBounds provides miniArtBounds,
+                ) {
+                    NowPlayingScreen(
+                        track = playerTrack,
+                        queue = queuedTracks,
+                        upNext = upNextTracks,
+                        availableTracks = tracks,
+                        favorites = mergedFavorites,
+                        playback = displayPlayback,
+                        settings = settings,
+                        lyrics = viewModel.lyrics.collectAsStateWithLifecycle().value,
+                        lyricsLoading = viewModel.lyricsLoading.collectAsStateWithLifecycle().value,
+                        lyricsProviderRowStates = viewModel.lyricsProviderRowStates.collectAsStateWithLifecycle().value,
+                        lyricsAutoScroll = settings.lyricsAutoScroll,
+                        lyricSizeSp = settings.lyricSizeSp,
+                        lyricsOffsetMs = settings.lyricsOffsetMs + viewModel.lyricsOffsetMs.collectAsStateWithLifecycle().value,
+                        onLoadLyrics = viewModel::loadLyrics,
+                        onImportLyrics = viewModel::importLyrics,
+                        onSaveLyrics = viewModel::saveLyrics,
+                        onTryAnotherLyricsSource = viewModel::tryAnotherLyricsSource,
+                        onFetchLyricsFromProvider = viewModel::fetchLyricsFromProvider,
+                        onCancelLyricsProviderFetch = viewModel::cancelLyricsProviderFetch,
+                        onRetryLyrics = viewModel::retryLyrics,
+                        onAdjustLyricsOffset = { delta -> currentTrack?.let { viewModel.adjustTrackLyricsOffset(it, delta) } },
+                        onResetLyricsOffset = { currentTrack?.let { viewModel.resetTrackLyricsOffset(it) } },
+                        onUpdateLyricsSettings = { updated -> viewModel.updateLyricsSettings { updated } },
+                        onBack = { nowPlayingOpen = false },
+                        onPlayPause = { if (showingRestored) viewModel.resumeRestored() else viewModel.togglePlayback() },
+                        onPrevious = { if (showingRestored) viewModel.resumeRestored(-1) else viewModel.previous() },
+                        onNext = { if (showingRestored) viewModel.resumeRestored(1) else viewModel.next() },
+                        onSeek = { if (showingRestored) viewModel.seekRestored(it) else viewModel.seekTo(it) },
+                        onSeekBy = { if (showingRestored) viewModel.seekRestoredBy(it) else viewModel.seekBy(it) },
+                        doubleTapSeekSeconds = settings.doubleTapSeekSeconds,
+                        gesturesEnabled = settings.gestureSeekEnabled,
+                        onShuffle = { if (showingRestored) viewModel.toggleRestoredShuffle() else viewModel.toggleShuffle() },
+                        onRepeat = { if (showingRestored) viewModel.cycleRestoredRepeat() else viewModel.cycleRepeat() },
+                        onFavorite = likeTrack,
+                        onAddToQueue = viewModel::enqueue,
+                        onRemoveFromQueue = { viewModel.removeQueueItem(it.id) },
+                        onMoveQueueItem = { track, index -> viewModel.moveQueueItem(track.id, index) },
+                        onPlayQueueItem = { viewModel.playQueueItem(it.id) },
+                        onClearQueue = viewModel::clearQueue,
+                        onStartSleepTimer = viewModel::startSleepTimer,
+                        onCancelSleepTimer = viewModel::cancelSleepTimer,
+                        playlists = playlists,
+                        youtubePlaylists = youtubePlaylists,
+                        onAddToPlaylist = viewModel::addToPlaylist,
+                        onAddToAccountPlaylist = viewModel::addToAccountPlaylist,
+                        onRefreshPlaylists = viewModel::refreshYouTubeLibrary,
+                        onOpenEqualizer = { nowPlayingOpen = false; viewModel.push(Destination.Equalizer) },
+                        onOpenWrapped = { nowPlayingOpen = false; viewModel.push(Destination.Wrapped) },
+                        onOpenBackup = { nowPlayingOpen = false; viewModel.push(Destination.Backup) },
+                        onEditMetadata = { nowPlayingOpen = false; viewModel.push(Destination.MetadataEditor(playerTrack.id)) },
+                        onOpenAudioAnalysis = { id -> nowPlayingOpen = false; viewModel.push(Destination.AudioAnalysis(id)) },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val p = predictiveBackProgress
+                                if (p > 0f) {
+                                    val s = 1f - 0.08f * p
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = p * 72.dp.toPx()
+                                    alpha = 1f - 0.18f * p
+                                }
+                            }
+                            .then(
+                                if (glassLayerEnabled) Modifier.layerBackdrop(appBackdrop) else Modifier,
+                            ),
+                    )
+                }
             }
 
             // A menu popup is its own window, so the dim behind it has to be drawn here, above

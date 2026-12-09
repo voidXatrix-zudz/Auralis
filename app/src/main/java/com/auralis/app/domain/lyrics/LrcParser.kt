@@ -37,7 +37,7 @@ object LrcParser {
             }
             val matches = tagRegex.findAll(sourceLine).toList()
             val withoutLineTags = sourceLine.replace(tagRegex, "")
-            val (content, words) = parseWords(withoutLineTags, offsetMs)
+            val (content, words, explicitEndMs) = parseWords(withoutLineTags, offsetMs)
             if (matches.isEmpty() && words.isEmpty()) {
                 if (content.isNotEmpty() && !metadataRegex.matches(sourceLine.trim()) &&
                     !metadataRegex.matches("[$content]") && !sourceLine.trim().startsWith("[offset", true)
@@ -58,13 +58,19 @@ object LrcParser {
             for (time in lineTimes) {
                 // When one lyric line is repeated later (multiple timestamps), shift its word
                 // timings by the same delta so the repeat highlights correctly too.
-                val shiftedWords = if (words.isEmpty()) {
+                val delta = if (words.isNotEmpty()) time - words.first().timeMs else 0L
+                val shiftedWords = if (words.isEmpty() || delta == 0L) {
                     words
                 } else {
-                    val delta = time - words.first().timeMs
-                    if (delta == 0L) words else words.map { it.copy(timeMs = it.timeMs + delta) }
+                    words.map { w ->
+                        w.copy(
+                            timeMs = (w.timeMs + delta).coerceAtLeast(0L),
+                            endMs = w.endMs?.let { (it + delta).coerceAtLeast(0L) },
+                        )
+                    }
                 }
-                lines += LrcLine(time, content, shiftedWords)
+                val shiftedEnd = explicitEndMs?.let { (it + delta).coerceAtLeast(time) }
+                lines += LrcLine(time, content, shiftedWords, endMs = shiftedEnd)
             }
         }
         val sorted = lines.sortedBy { it.timeMs }
@@ -92,8 +98,28 @@ object LrcParser {
             val start = line.timeMs.coerceAtLeast(0L)
             val nextStart = sorted.getOrNull(index + 1)?.timeMs?.coerceAtLeast(start)
             val words = normalizeWords(line.words, start)
-            val usable = words.isNotEmpty() && words.joinToString(" ") { it.text } == line.text.trim()
-            line.copy(timeMs = start, words = if (usable) words else emptyList(), endMs = nextStart)
+            val usable = words.isNotEmpty() && reconstructWordsText(words) == line.text.trim()
+            val explicitEnd = line.endMs?.takeIf { it > start }
+                ?: words.lastOrNull()?.endMs?.takeIf { it > start }
+            val resolvedEnd = when {
+                explicitEnd != null && nextStart != null -> minOf(explicitEnd, nextStart)
+                explicitEnd != null -> explicitEnd
+                else -> nextStart
+            }
+            line.copy(timeMs = start, words = if (usable) words else emptyList(), endMs = resolvedEnd)
+        }
+    }
+
+    /** Reconstructs display text from [words], respecting [LrcWord.joinsNext] syllable joins. */
+    fun reconstructWordsText(words: List<LrcWord>): String {
+        if (words.isEmpty()) return ""
+        return buildString {
+            words.forEachIndexed { index, word ->
+                append(word.text)
+                if (!word.joinsNext && index < words.lastIndex) {
+                    append(' ')
+                }
+            }
         }
     }
 
@@ -115,26 +141,78 @@ object LrcParser {
 
     fun parse(raw: String, source: LyricsSource): Lyrics = parse(raw).copy(source = source)
 
-    /** Extracts display text and timed words from a line whose line tags were already stripped. */
-    private fun parseWords(text: String, offsetMs: Long): Pair<String, List<LrcWord>> {
+    private data class ParsedLineContent(
+        val display: String,
+        val words: List<LrcWord>,
+        val explicitEndMs: Long?,
+    )
+
+    /** Extracts display text, timed words/syllables, and optional line end timestamp. */
+    private fun parseWords(text: String, offsetMs: Long): ParsedLineContent {
         val matches = wordTagRegex.findAll(text).toList()
-        if (matches.isEmpty()) return text.replace(speakerTagRegex, "").trim() to emptyList()
+        if (matches.isEmpty()) {
+            return ParsedLineContent(text.replace(speakerTagRegex, "").trim(), emptyList(), null)
+        }
         val words = mutableListOf<LrcWord>()
-        matches.forEachIndexed { index, match ->
+        var explicitEndMs: Long? = null
+        var index = 0
+        while (index < matches.size) {
+            val match = matches[index]
             val start = match.range.last + 1
             val end = if (index + 1 < matches.size) matches[index + 1].range.first else text.length
-            if (start > end || start > text.length) return@forEachIndexed
-            val segment = text.substring(start, end.coerceAtMost(text.length))
-                // A speaker label can sit right after a word tag ("<00:12.00>v1:Don't") or lead
-                // the segment after the line tag was stripped; strip it and any leading space.
-                .replace(speakerTagRegex, "")
-                .trim()
-            if (segment.isNotEmpty()) {
-                tagTimeMs(match, offsetMs)?.let { words += LrcWord(it, segment) }
+            if (start > end || start > text.length) {
+                index++
+                continue
             }
+            val rawSegment = text.substring(start, end.coerceAtMost(text.length))
+                .replace(speakerTagRegex, "")
+            val trimmed = rawSegment.trim()
+            val matchTime = tagTimeMs(match, offsetMs)
+            if (trimmed.isEmpty()) {
+                // An inline tag with no text (e.g. trailing `<mm:ss.mmm>` from TTML) is a line end marker.
+                if (matchTime != null) explicitEndMs = matchTime
+                index++
+                continue
+            }
+
+            // Check if the immediately following tag is an empty/whitespace-only end-time marker.
+            var wordEndMs: Long? = null
+            var hasTrailingSpace = rawSegment.lastOrNull()?.isWhitespace() == true
+            if (index + 1 < matches.size) {
+                val nextMatch = matches[index + 1]
+                val nextStart = nextMatch.range.last + 1
+                val nextEnd = if (index + 2 < matches.size) matches[index + 2].range.first else text.length
+                val nextRaw = if (nextStart <= nextEnd && nextStart <= text.length) {
+                    text.substring(nextStart, nextEnd.coerceAtMost(text.length)).replace(speakerTagRegex, "")
+                } else {
+                    ""
+                }
+                if (nextRaw.isBlank()) {
+                    val endMarkerTime = tagTimeMs(nextMatch, offsetMs)
+                    if (endMarkerTime != null && matchTime != null && endMarkerTime > matchTime) {
+                        wordEndMs = endMarkerTime
+                        explicitEndMs = maxOf(explicitEndMs ?: 0L, endMarkerTime)
+                    }
+                    if (nextRaw.isNotEmpty()) hasTrailingSpace = true
+                    index++ // consume the end marker tag
+                }
+            }
+
+            val hasMoreWords = index + 1 < matches.size &&
+                text.substring(matches[index + 1].range.last + 1).replace(wordTagRegex, "").isNotBlank()
+            val joinsNext = hasMoreWords && !hasTrailingSpace
+            if (matchTime != null) {
+                words += LrcWord(
+                    timeMs = matchTime,
+                    text = trimmed,
+                    endMs = wordEndMs,
+                    joinsNext = joinsNext,
+                )
+            }
+            index++
         }
         val display = text.replace(wordTagRegex, "").replace(speakerTagRegex, "").trim()
-        return display to words
+        return ParsedLineContent(display, words, explicitEndMs)
     }
 
     private fun tagTimeMs(match: MatchResult, offsetMs: Long): Long? {

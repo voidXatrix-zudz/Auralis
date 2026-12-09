@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -44,6 +45,7 @@ import com.auralis.app.ui.HomeUiState
 import com.auralis.app.ui.components.ArtistAvatar
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.LocalDockBottomInset
+import com.auralis.app.ui.components.prefetchArtworkUrls
 import com.auralis.app.ui.glass.GlassSheet
 import com.auralis.app.ui.home.HomeCardPalette
 import com.auralis.app.ui.home.HomeConnectCard
@@ -51,12 +53,14 @@ import com.auralis.app.ui.home.HomeEmpty
 import com.auralis.app.ui.home.HomeErrorBanner
 import com.auralis.app.ui.home.HomeDimens
 import com.auralis.app.ui.home.HomeRowBlock
+import com.auralis.app.ui.home.HomeRowUi
 import com.auralis.app.ui.home.HomeSkeleton
 import com.auralis.app.ui.home.HomeTopBar
 import com.auralis.app.ui.home.homeRowPriority
 import com.auralis.app.ui.home.orderHomeRows
 import com.auralis.app.ui.home.rememberHomeStyle
 import com.auralis.app.ui.home.toHomeRowUi
+import com.auralis.app.ui.performance.LocalPerformanceProfile
 
 /**
  * AURALIS Home for the YouTube-powered feed, shown for both themes.
@@ -96,6 +100,29 @@ fun YouTubeHomeScreen(
     val style = rememberHomeStyle()
     val rows = remember(state.rows, onOpenCard) {
         orderHomeRows(state.rows.values.mapNotNull { it.toHomeRowUi(onOpenCard) })
+    }
+    val context = LocalContext.current
+    val profile = LocalPerformanceProfile.current
+    LaunchedEffect(rows, profile.artworkMaxPx) {
+        val urls = buildList {
+            rows.forEach { row ->
+                when (row) {
+                    is HomeRowUi.TopPicks -> row.picks.forEach { pick ->
+                        pick.imageUrl?.let(::add)
+                        pick.track?.artworkUrl?.let(::add)
+                    }
+                    is HomeRowUi.PagedSongs -> row.tracks.forEach { it.artworkUrl?.let(::add) }
+                    is HomeRowUi.LibraryTiles -> row.tiles.forEach { tile ->
+                        tile.coverUrl?.let(::add)
+                        tile.covers.forEach { it.artworkUrl?.let(::add) }
+                    }
+                    is HomeRowUi.Videos -> row.cards.forEach { it.thumbnailUrl?.let(::add) }
+                    is HomeRowUi.SquareCards -> row.cards.forEach { it.thumbnailUrl?.let(::add) }
+                    is HomeRowUi.Artists -> row.cards.forEach { it.thumbnailUrl?.let(::add) }
+                }
+            }
+        }
+        prefetchArtworkUrls(context, urls, minOf(360, profile.artworkMaxPx))
     }
     val error = state.homeError
     val loading = state.rows.values.any { it.loading }

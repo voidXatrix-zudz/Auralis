@@ -25,7 +25,7 @@ const val LYRICS_LOOKAHEAD_MS = 60L
 
 /** True when a line's joined words reproduce its display text, so word timings can drive the render. */
 fun canKaraoke(line: LrcLine): Boolean =
-    line.words.isNotEmpty() && line.words.joinToString(" ") { it.text } == line.text.trim()
+    line.words.isNotEmpty() && com.auralis.app.domain.lyrics.LrcParser.reconstructWordsText(line.words) == line.text.trim()
 
 /**
  * Character ranges of each word inside [LrcLine.text], precomputed once per line so the draw phase
