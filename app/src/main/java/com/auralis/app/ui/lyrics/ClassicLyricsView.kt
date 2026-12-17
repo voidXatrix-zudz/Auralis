@@ -1,8 +1,11 @@
 package com.auralis.app.ui.lyrics
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,14 +52,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralis.app.domain.model.Lyrics
 import com.auralis.app.domain.model.LyricsSettings
+import com.auralis.app.ui.glass.rememberReduceMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+// Critically damped spring: glides to the active line without overshoot or bounce.
+private val ClassicScrollSpring = spring<Float>(
+    dampingRatio = 1f,
+    stiffness = 150f,
+)
 
 /**
  * Ported Node Player Classic Full-Screen synchronized lyrics list.
@@ -109,18 +122,42 @@ fun ClassicLyricsView(
                 val presented = remember(synced, displayMode) {
                     LyricsPresentation.present(synced, displayMode)
                 }
+                val firstLine = presented.firstOrNull()?.line
+                val hasIntroGap = firstLine != null && isInstrumentalGap(firstLine.timeMs)
                 val listState = rememberLazyListState()
                 val coroutineScope = rememberCoroutineScope()
-                val livePosition by rememberLyricsPosition(
+                val livePositionState = rememberLyricsPosition(
                     positionMs = positionMs,
                     playing = playing,
                     offsetMs = lyricsOffsetMs,
                 )
+                val livePosition by livePositionState
                 val activeIndex by remember(synced) {
-                    derivedStateOf { findActiveLyricIndex(synced, livePosition).coerceAtLeast(0) }
+                    derivedStateOf { findActiveLyricIndex(synced, livePositionState.value).coerceAtLeast(0) }
                 }
+                val reduceMotion = rememberReduceMotion()
+                val density = LocalDensity.current
+                val scrollAnchorPx = with(density) { 24.dp.toPx() }
+                val scrollAnim = remember { Animatable(0f) }
+                // Carried across retargets so a line change that arrives mid-glide keeps its momentum.
+                val carriedVelocity = remember { floatArrayOf(0f) }
+                // One-time initial placement: open directly on the current line without a long scroll.
+                val hasPositioned = remember(synced, displayMode) { booleanArrayOf(false) }
 
                 var userScrolledManually by remember { mutableStateOf(false) }
+                // Programmatic auto-scroll also reports isScrollInProgress; ignore those emissions so the
+                // follow animation is never mistaken for a manual drag and cancelled by its own listener.
+                // Depth handles overlapping requests (line change mid-animation or "Jump to current").
+                val programmaticScrollDepth = remember { intArrayOf(0) }
+
+                val dragged by listState.interactionSource.collectIsDraggedAsState()
+                LaunchedEffect(dragged) {
+                    if (dragged) {
+                        userScrolledManually = true
+                        carriedVelocity[0] = 0f
+                        scrollAnim.stop()
+                    }
+                }
 
                 LaunchedEffect(listState) {
                     var prevIdx = listState.firstVisibleItemIndex
@@ -132,7 +169,7 @@ fun ClassicLyricsView(
                             listState.firstVisibleItemScrollOffset,
                         )
                     }.collect { (inProgress, idx, offset) ->
-                        if (inProgress) {
+                        if (inProgress && programmaticScrollDepth[0] == 0) {
                             userScrolledManually = true
                             val scrollingDown = idx > prevIdx || (idx == prevIdx && offset > prevOffset + 4)
                             val scrollingUp = idx < prevIdx || (idx == prevIdx && offset < prevOffset - 4)
@@ -154,11 +191,81 @@ fun ClassicLyricsView(
                     }
                 }
 
-                LaunchedEffect(activeIndex, autoScroll, userScrolledManually) {
-                    if (autoScroll && !userScrolledManually && !listState.isScrollInProgress && activeIndex in synced.indices) {
-                        val targetIndex = (activeIndex - 1).coerceAtLeast(0)
-                        listState.animateScrollToItem(targetIndex)
+                fun currentTargetIndex(): Int {
+                    val firstLineStartMs = firstLine?.timeMs ?: Long.MAX_VALUE
+                    val introGapVisible = hasIntroGap && livePositionState.value < firstLineStartMs
+                    // With a visible intro gap row, item 0 is that gap; otherwise keep the active line
+                    // one row below the top so the previous line stays visible above it.
+                    return if (introGapVisible) 0 else (activeIndex - 1).coerceAtLeast(0)
+                }
+
+                val scrollToTarget: suspend (Int, Boolean) -> Unit = scrollToTarget@{ targetIndex, instant ->
+                    // Wait for the first real layout before measuring the target row.
+                    snapshotFlow { listState.layoutInfo.viewportSize.height }.first { it > 0 }
+                    val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+                    programmaticScrollDepth[0]++
+                    try {
+                        when {
+                            instant -> {
+                                scrollAnim.stop()
+                                carriedVelocity[0] = 0f
+                                if (info == null) {
+                                    listState.scrollToItem(targetIndex, -scrollAnchorPx.toInt())
+                                } else {
+                                    val delta = info.offset - scrollAnchorPx
+                                    if (delta != 0f) listState.dispatchRawDelta(delta)
+                                }
+                                scrollAnim.snapTo(0f)
+                            }
+                            info == null -> {
+                                scrollAnim.stop()
+                                carriedVelocity[0] = 0f
+                                if (reduceMotion) {
+                                    listState.scrollToItem(targetIndex, -scrollAnchorPx.toInt())
+                                } else {
+                                    listState.animateScrollToItem(targetIndex, -scrollAnchorPx.toInt())
+                                }
+                                scrollAnim.snapTo(0f)
+                            }
+                            else -> {
+                                val delta = info.offset - scrollAnchorPx
+                                if (reduceMotion) {
+                                    if (delta != 0f) listState.dispatchRawDelta(delta)
+                                    carriedVelocity[0] = 0f
+                                    scrollAnim.snapTo(0f)
+                                } else if (abs(delta) > 0.5f) {
+                                    // Persistent Animatable + critically damped spring keeps velocity across
+                                    // retargets and settles without overshoot, so line changes glide cleanly.
+                                    val target = scrollAnim.value + delta
+                                    var last = scrollAnim.value
+                                    scrollAnim.animateTo(
+                                        targetValue = target,
+                                        animationSpec = ClassicScrollSpring,
+                                        initialVelocity = carriedVelocity[0],
+                                    ) {
+                                        carriedVelocity[0] = this.velocity
+                                        val step = value - last
+                                        last = value
+                                        if (step != 0f) listState.dispatchRawDelta(step)
+                                    }
+                                    carriedVelocity[0] = 0f
+                                    scrollAnim.snapTo(0f)
+                                } else {
+                                    carriedVelocity[0] = 0f
+                                    scrollAnim.snapTo(0f)
+                                }
+                            }
+                        }
+                    } finally {
+                        programmaticScrollDepth[0]--
                     }
+                }
+
+                LaunchedEffect(activeIndex, autoScroll, userScrolledManually, hasIntroGap, presented, reduceMotion) {
+                    if (!autoScroll || userScrolledManually || activeIndex !in synced.indices) return@LaunchedEffect
+                    val firstAnchor = !hasPositioned[0]
+                    scrollToTarget(currentTargetIndex(), firstAnchor)
+                    hasPositioned[0] = true
                 }
 
                 val baseColor = Color(lyricsSettings.baseColor.colorArgb)
@@ -235,8 +342,10 @@ fun ClassicLyricsView(
                                 .background(Color.White.copy(alpha = 0.18f))
                                 .clickable {
                                     userScrolledManually = false
-                                    coroutineScope.launch {
-                                        listState.animateScrollToItem((activeIndex - 1).coerceAtLeast(0))
+                                    if (!autoScroll) {
+                                        coroutineScope.launch {
+                                            scrollToTarget(currentTargetIndex(), false)
+                                        }
                                     }
                                 },
                             contentAlignment = Alignment.Center,
