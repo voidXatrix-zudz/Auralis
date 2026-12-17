@@ -10,3 +10,22 @@ binding = "DB"
 database_name = "auralis-sync"
 database_id = "3436b81e-3ea9-43cb-8a87-a599ff21eace"
 migrations_dir = "migrations"
+
+[observability]
+enabled = true
+
+# Throttles used by src/index.ts. Without these bindings the Worker does not throttle.
+# The IP limit is loose because many phones share one carrier IP; the user limit is the strict one.
+[[ratelimits]]
+name = "IP_RATE_LIMITER"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 240
+  period = 60
+
+[[ratelimits]]
+name = "USER_RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 30
+  period = 60

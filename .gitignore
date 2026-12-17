@@ -27,3 +27,5 @@ reference/
 
 .agent/
 /auralis-sync-worker/node_modules/
+
+*.log
