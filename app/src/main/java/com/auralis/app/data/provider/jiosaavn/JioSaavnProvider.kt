@@ -7,6 +7,7 @@ import com.auralis.app.domain.model.Track
 import com.auralis.app.domain.model.StreamQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
@@ -17,12 +18,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -76,6 +79,43 @@ internal fun artistsOverlap(requested: String, candidate: String): Boolean {
     return splitArtists(requested).any { it in right }
 }
 
+internal fun isKnownJioSaavnArtist(artist: String): Boolean =
+    artist.isNotBlank() && normalizeForMatch(artist) != "unknown artist"
+
+/** Accepts only HTTPS URLs on JioSaavn-owned hosts, including redirected/resolved media. */
+internal fun jioSaavnHttpsUrlOrNull(raw: String): HttpUrl? {
+    val normalized = raw.trim().replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
+    val url = normalized.toHttpUrlOrNull() ?: return null
+    if (!url.isHttps) return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    if (!isJioSaavnHost(url.host)) return null
+    return url
+}
+
+internal fun isJioSaavnHost(host: String): Boolean {
+    val normalized = host.trim().trimEnd('.').lowercase()
+    if (normalized.isEmpty()) return false
+    return normalized == "jiosaavn.com" || normalized.endsWith(".jiosaavn.com") ||
+        normalized == "saavncdn.com" || normalized.endsWith(".saavncdn.com")
+}
+
+internal fun jioSaavnSearchQueries(title: String, artist: String): List<String> {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isEmpty()) return emptyList()
+    val cleanArtist = artist.trim().takeIf(::isKnownJioSaavnArtist)
+    val primary = if (cleanArtist != null) "$cleanTitle $cleanArtist" else cleanTitle
+    val normalized = normalizeForMatch(cleanTitle)
+    val fallback = when {
+        normalized.isNotBlank() && !normalized.equals(cleanTitle, ignoreCase = true) -> normalized
+        cleanArtist != null -> cleanTitle
+        else -> null
+    }
+    return buildList {
+        add(primary)
+        if (fallback != null && !fallback.equals(primary, ignoreCase = true)) add(fallback)
+    }
+}
+
 fun JioSaavnTrack.toTrack(): Track = Track(
     id = "$JIOSAAVN_TRACK_PREFIX$id",
     sourceId = JIOSAAVN_SOURCE_ID,
@@ -124,8 +164,21 @@ const val JIOSAAVN_TRACK_PREFIX = "js:"
 const val JIOSAAVN_SOURCE_ID = "jiosaavn"
 const val JIOSAAVN_PLAYBACK_SCHEME = "auralis-js"
 
-class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaavnTrack> {
+class JioSaavnProvider(client: OkHttpClient) : MusicProvider<JioSaavnTrack> {
     override val name: String = "JioSaavn"
+
+    // Keep the shared pool/dispatcher from the app client for connection reuse, but force every
+    // request (including redirects) onto HTTPS and onto JioSaavn-owned hosts.
+    private val http: OkHttpClient = client.newBuilder()
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            if (!request.url.isHttps || !isJioSaavnHost(request.url.host)) {
+                throw IOException("Blocked non-JioSaavn request: ${request.url.host}")
+            }
+            chain.proceed(request)
+        }
+        .build()
+
     private val cachedUrls = ConcurrentHashMap<String, CachedUrl>()
     private val tracksById = ConcurrentHashMap<String, JioSaavnTrack>()
     private val qualityPattern = Regex("_\\d+(?=\\.mp4(?:$|\\?))")
@@ -133,60 +186,90 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
     private val matchCache = ConcurrentHashMap<String, JioSaavnTrack>()
     private val noMatchUntil = ConcurrentHashMap<String, Long>()
     private val matchInFlight = ConcurrentHashMap<String, Deferred<JioSaavnTrack?>>()
+    private val searchCache = ConcurrentHashMap<String, CachedSearch>()
+    private val resolveInFlight = ConcurrentHashMap<String, Deferred<JioSaavnResolvedStream?>>()
 
     override suspend fun search(query: String, limit: Int): List<JioSaavnTrack> = searchOrNull(query, limit).orEmpty()
 
     private suspend fun searchOrNull(query: String, limit: Int): List<JioSaavnTrack>? = safeCall("search") {
         if (query.isBlank()) return@safeCall emptyList()
+        val pageLimit = limit.coerceIn(1, 20)
+        val cacheKey = "$pageLimit|${query.trim().lowercase()}"
+        val now = System.currentTimeMillis()
+        searchCache[cacheKey]?.takeIf { it.expiresAt > now }?.let { return@safeCall it.tracks }
         val url = apiUrl().newBuilder()
             .addQueryParameter("__call", "search.getResults")
             .addQueryParameter("q", query)
-            .addQueryParameter("n", "${limit.coerceIn(1, 20)}")
+            .addQueryParameter("n", "$pageLimit")
             .addQueryParameter("p", "1")
             .build()
-        val root = getJson(url) ?: return@safeCall emptyList()
+        // A failed request must not be cached as "no results"; it also must not poison the
+        // negative-match cache, otherwise one offline search hides a track for ten minutes.
+        val root = getJson(url) ?: return@safeCall null
         val results = root.optJSONArray("results")
         if (results == null) {
             AppLog.w(TAG, "JioSaavn search response missing results; keys=${root.keys().asSequence().joinToString()}")
-            return@safeCall emptyList()
+            return@safeCall null
         }
         if (results.length() == 0) AppLog.w(TAG, "JioSaavn search returned no results")
-        buildList {
+        val tracks = buildList {
             for (index in 0 until results.length()) {
                 val item = results.optJSONObject(index) ?: continue
                 parseTrack(item)?.let { track -> tracksById[track.id] = track; add(track) }
             }
         }
+        if (searchCache.size >= SEARCH_CACHE_LIMIT) searchCache.clear()
+        searchCache[cacheKey] = CachedSearch(tracks, now + SEARCH_TTL_MS)
+        tracks
     }
 
     suspend fun match(title: String, artist: String, durationSeconds: Int?): JioSaavnTrack? {
         val key = "${normalizeForMatch(title)}|${normalizeForMatch(artist)}|${durationSeconds ?: 0}"
-        matchCache[key]?.let { return it }
+        matchCache[key]?.let { cached -> tracksById[cached.id] = cached; return cached }
         if ((noMatchUntil[key] ?: 0L) > System.currentTimeMillis()) return null
         val shared = matchInFlight.computeIfAbsent(key) {
-            providerScope.async {
+            providerScope.async(start = CoroutineStart.LAZY) {
                 try { findMatch(title, artist, durationSeconds, key) } finally { matchInFlight.remove(key) }
             }
         }
+        shared.start()
         return shared.await()
     }
 
     private suspend fun findMatch(title: String, artist: String, durationSeconds: Int?, key: String): JioSaavnTrack? {
-        val candidates = searchOrNull("$title $artist", MATCH_RESULT_LIMIT) ?: return null
-        val found = candidates.filter { matches(title, artist, durationSeconds, it) }
-            .minByOrNull { candidate ->
-                if (durationSeconds != null && candidate.durationSeconds > 0) kotlin.math.abs(durationSeconds - candidate.durationSeconds) else Int.MAX_VALUE
+        val queries = jioSaavnSearchQueries(title, artist)
+        var candidates = emptyList<JioSaavnTrack>()
+        var searchFailed = false
+        for (query in queries) {
+            val result = searchOrNull(query, MATCH_RESULT_LIMIT)
+            if (result == null) {
+                searchFailed = true
+                break
             }
-        if (found != null) {
-            if (matchCache.size >= MATCH_CACHE_LIMIT) matchCache.clear()
-            matchCache[key] = found
-        } else {
-            AppLog.w(TAG, "JioSaavn no strict match (${candidates.size} candidates)" +
-                (candidates.firstOrNull()?.let { "; top result: ${explainMismatch(title, artist, durationSeconds, it)}" } ?: ""))
+            candidates = result
+            val found = result.filter { matches(title, artist, durationSeconds, it) }
+                .minByOrNull { candidate ->
+                    if (durationSeconds != null && durationSeconds > 0 && candidate.durationSeconds > 0) {
+                        kotlin.math.abs(durationSeconds - candidate.durationSeconds)
+                    } else {
+                        Int.MAX_VALUE
+                    }
+                }
+            if (found != null) {
+                if (matchCache.size >= MATCH_CACHE_LIMIT) matchCache.clear()
+                matchCache[key] = found
+                tracksById[found.id] = found
+                return found
+            }
+        }
+        AppLog.w(TAG, "JioSaavn no strict match (${candidates.size} candidates)" +
+            (candidates.firstOrNull()?.let { "; top result: ${explainMismatch(title, artist, durationSeconds, it)}" } ?: ""))
+        // Only remember a negative result when the search itself completed.
+        if (!searchFailed) {
             if (noMatchUntil.size >= MATCH_CACHE_LIMIT) noMatchUntil.clear()
             noMatchUntil[key] = System.currentTimeMillis() + NO_MATCH_TTL_MS
         }
-        return found
+        return null
     }
 
     fun cachedTrack(id: String): JioSaavnTrack? = tracksById[id]
@@ -201,7 +284,7 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
             providerScope.launch {
                 runCatching {
                     val request = Request.Builder().url(target).header("User-Agent", USER_AGENT).head().build()
-                    client.newCall(request).apply { timeout().timeout(2_000L, TimeUnit.MILLISECONDS) }.execute().close()
+                    http.newCall(request).apply { timeout().timeout(2_000L, TimeUnit.MILLISECONDS) }.execute().close()
                 }
             }
         }
@@ -222,46 +305,88 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
 
     override suspend fun resolveStream(track: JioSaavnTrack): String? = resolveStreamInfo(track)?.url
 
-    suspend fun resolveStreamInfo(track: JioSaavnTrack, maxKbps: Int = 320): JioSaavnResolvedStream? = safeCall("resolve") {
-        val now = System.currentTimeMillis()
+    suspend fun resolveStreamInfo(track: JioSaavnTrack, maxKbps: Int = 320): JioSaavnResolvedStream? {
         val cacheKey = "${track.id}@$maxKbps"
+        cachedUrls[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }
+            ?.let { return JioSaavnResolvedStream(it.url, it.bitrateKbps) }
+        // Coalesce concurrent resolves (playback service, prefetch and cache filler all ask for the
+        // same track): one probe/decrypt wins, the rest await its result.
+        val shared = resolveInFlight.computeIfAbsent(cacheKey) {
+            providerScope.async(start = CoroutineStart.LAZY) {
+                try { resolveStreamInfoUncached(track, maxKbps, cacheKey) }
+                finally { resolveInFlight.remove(cacheKey) }
+            }
+        }
+        shared.start()
+        return shared.await()
+    }
+
+    private suspend fun resolveStreamInfoUncached(
+        track: JioSaavnTrack,
+        maxKbps: Int,
+        cacheKey: String,
+    ): JioSaavnResolvedStream? = safeCall("resolve") {
+        val now = System.currentTimeMillis()
         cachedUrls[cacheKey]?.takeIf { it.expiresAt > now }
             ?.let { return@safeCall JioSaavnResolvedStream(it.url, it.bitrateKbps) }
-        val secure = decryptJioSaavnMediaUrl(track.encryptedMediaUrl)
-            .replaceFirst(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
-        if (!qualityPattern.containsMatchIn(secure)) return@safeCall JioSaavnResolvedStream(secure, 96)
+        val secure = jioSaavnHttpsUrlOrNull(decryptJioSaavnMediaUrl(track.encryptedMediaUrl))?.toString()
+            ?: run {
+                AppLog.w(TAG, "JioSaavn rejected unsafe media URL")
+                return@safeCall null
+            }
+        if (!qualityPattern.containsMatchIn(secure)) {
+            if (cachedUrls.size >= URL_CACHE_LIMIT) cachedUrls.clear()
+            cachedUrls[cacheKey] = CachedUrl(secure, 96, now + CACHE_TTL_MS)
+            return@safeCall JioSaavnResolvedStream(secure, 96)
+        }
         val kbps = when {
             maxKbps >= 320 && track.has320Kbps == true -> 320
-            maxKbps >= 320 && track.has320Kbps == null ->
-                if (withContext(Dispatchers.IO) { rangeProbe(secure.replace(qualityPattern, "_320")) }.isPlayable()) 320 else 160
+            maxKbps >= 320 && track.has320Kbps == null -> {
+                val probeUrl = jioSaavnHttpsUrlOrNull(secure.replace(qualityPattern, "_320"))?.toString()
+                if (probeUrl != null && withContext(Dispatchers.IO) { rangeProbe(probeUrl) }.isPlayable()) 320 else 160
+            }
             maxKbps >= 160 -> 160
             else -> 96
         }
         AppLog.i(TAG, "JioSaavn quality: limit=$maxKbps flag320=${track.has320Kbps} -> $kbps")
-        val url = secure.replace(qualityPattern, "_$kbps")
+        val url = jioSaavnHttpsUrlOrNull(secure.replace(qualityPattern, "_$kbps"))?.toString() ?: run {
+            AppLog.w(TAG, "JioSaavn rejected unsafe resolved media URL")
+            return@safeCall null
+        }
+        if (cachedUrls.size >= URL_CACHE_LIMIT) cachedUrls.clear()
         cachedUrls[cacheKey] = CachedUrl(url, kbps, now + CACHE_TTL_MS)
         JioSaavnResolvedStream(url, kbps)
     }
 
     private suspend fun getJson(url: HttpUrl): JSONObject? = withContext(Dispatchers.IO) {
+        if (!url.isHttps || !isJioSaavnHost(url.host)) {
+            AppLog.w(TAG, "JioSaavn blocked insecure API URL")
+            return@withContext null
+        }
         withTimeout(REQUEST_TIMEOUT_MS) {
             val request = Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT)
                 .header("Accept", "application/json")
                 .header("Cookie", "L=english; gdpr_acceptance=true; DL=english")
                 .get().build()
-            client.newCall(request).apply { timeout().timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.execute().use { response ->
+            http.newCall(request).apply { timeout().timeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS) }.execute().use { response ->
                 if (!response.isSuccessful) {
                     AppLog.w(TAG, "JioSaavn HTTP ${response.code}")
                     null
                 } else {
-                    val body = response.body?.string().orEmpty()
-                    if (body.isBlank()) {
-                        AppLog.w(TAG, "JioSaavn empty response")
+                    val preview = response.peekBody(MAX_RESPONSE_BYTES + 1L)
+                    if (preview.contentLength() > MAX_RESPONSE_BYTES) {
+                        AppLog.w(TAG, "JioSaavn response too large")
                         null
-                    } else runCatching { JSONObject(body) }.getOrElse {
-                        AppLog.w(TAG, "JioSaavn invalid JSON")
-                        null
+                    } else {
+                        val body = preview.string()
+                        if (body.isBlank()) {
+                            AppLog.w(TAG, "JioSaavn empty response")
+                            null
+                        } else runCatching { JSONObject(body) }.getOrElse {
+                            AppLog.w(TAG, "JioSaavn invalid JSON")
+                            null
+                        }
                     }
                 }
             }
@@ -304,7 +429,7 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
         if (wanted.isBlank() || wanted != normalizeForMatch(candidate.title)) return false
         // "Unknown artist" is what the Home card mapper writes when a card has no subtitle; it is
         // the absence of artist information, not an artist name, so it cannot rule a match out.
-        val knownArtist = artist.isNotBlank() && normalizeForMatch(artist) != "unknown artist"
+        val knownArtist = isKnownJioSaavnArtist(artist)
         if (knownArtist && !artistsOverlap(artist, candidate.artists)) return false
         val requested = duration?.takeIf { it > 0 }
         val actual = candidate.durationSeconds.takeIf { it > 0 }
@@ -332,7 +457,7 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
             .header("User-Agent", USER_AGENT)
             .header("Range", "bytes=0-1")
             .get().build()
-        client.newCall(request).apply { timeout().timeout(QUALITY_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+        http.newCall(request).apply { timeout().timeout(QUALITY_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
             .execute().use { it.code }
     } catch (error: Exception) {
         AppLog.w(TAG, "JioSaavn quality probe failed: ${error.javaClass.simpleName}")
@@ -367,6 +492,7 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
     }
 
     private data class CachedUrl(val url: String, val bitrateKbps: Int, val expiresAt: Long)
+    private data class CachedSearch(val tracks: List<JioSaavnTrack>, val expiresAt: Long)
 
     companion object {
         const val API_BASE_URL = "https://www.jiosaavn.com/api.php"
@@ -377,6 +503,10 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
         private const val REQUEST_TIMEOUT_MS = 4_000L
         private const val QUALITY_PROBE_TIMEOUT_MS = 1_200L
         private const val CACHE_TTL_MS = 30 * 60 * 1000L
+        private const val SEARCH_TTL_MS = 5 * 60 * 1000L
+        private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+        private const val SEARCH_CACHE_LIMIT = 128
+        private const val URL_CACHE_LIMIT = 256
         private const val DURATION_TOLERANCE_SECONDS = 5
         private const val MATCH_RESULT_LIMIT = 10
         private const val MATCH_CACHE_LIMIT = 300

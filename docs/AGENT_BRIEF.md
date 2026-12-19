@@ -125,6 +125,13 @@ Honourable mention: **Room schema/migrations v11** — every entity/DAO change n
 - DONE — Persisted playable YouTube and local track identifiers with metadata in `auralis_search_recents`; recent song rows play through the existing callbacks without searching, while legacy entries fall back to search. Identity-based keys preserve different songs with the same title and artist, and `DOT` renders song subtitles without a literal bullet. Local search result taps now save picks too.
 - NEXT — Owner builds and verifies persistence after reopening, instant recents playback, legacy fallback, same-title tracks and local picks. No build or device checks were run per request.
 
+### Lyrics autosync / auto-scroll
+
+- DONE — Fixed `ClassicLyricsView` auto-follow treating its own `animateScrollToItem` as a manual scroll (`isScrollInProgress`), which set `userScrolledManually` and cancelled the follow animation. Programmatic scroll requests now use an overlap-safe depth counter so only real user drags pause auto-follow; manual-scroll pause and "Jump to current" behavior are preserved.
+- NEXT — Owner builds and verifies auto-scroll follows lines during playback, opens mid-song at the current line, pauses after a manual drag and resumes via "Jump to current". No build, adb, emulator or device checks were run for this task.
+- BUILD — Built `:app:assembleRelease` with JDK 21 on request after the fix (BUILD SUCCESSFUL). Copied `app-release.apk` to `C:\Users\Dipanjan\Downloads\AURALIS-1.5.1-release-signed-20261217.apk` (29,769,840 bytes; SHA-256 `D13CEEC30CA733809807652F42F8614F5FDE044A0E0E859E1495B99C137FB336`). APK Signature Scheme v2 verified; signed with the local Android debug key (`CN=Android Debug`), not a production key. Not installed or run on a device.
+- UPDATE — Smooth scroll: `ClassicLyricsView` now anchors rows with a critically damped spring (`dampingRatio = 1f`, `stiffness = 150f`, no overshoot), carries velocity across mid-flight retargets, uses instant placement only for the initial open, and still pauses on real user drags / "Jump to current". Rebuilt `:app:assembleRelease` (BUILD SUCCESSFUL) and replaced `C:\Users\Dipanjan\Downloads\AURALIS-1.5.1-release-signed-20261217.apk` (29,769,840 bytes; SHA-256 `2486805CD5B805A9D1A99E326E5961F611EA797F78B420B3062BF4040CCEDC69`; still debug-key signed, not production). No device test run.
+
 ## OPEN QUESTIONS
 
 - Should `docs/AGENT_BRIEF.md` be committed, or kept local/untracked?
