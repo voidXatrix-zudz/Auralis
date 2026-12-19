@@ -2,15 +2,19 @@ package com.auralis.ui.nowplaying.lyrics
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.auralis.ui.nowplaying.LyricPlayhead
 import com.auralis.ui.nowplaying.LyricsUiSettings
 
@@ -67,6 +71,91 @@ private fun PlayerLyricsParityPreview() {
                 trackKey = "preview",
                 settings = LyricsUiSettings(reduceAnimation = true),
                 clockPosition = clock,
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 393, heightDp = 84)
+@Composable
+private fun CurrentLyricStripTextPreview() {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Box(
+            Modifier.fillMaxSize().background(Color(0xFF111318)).padding(horizontal = 32.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            CurrentLyricStrip(
+                lines = listOf(LyricLine(timeMs = 0, text = "The words arrive just before the beat")),
+                positionMs = 1_200L,
+                reducedMotion = true,
+                modifier = Modifier.fillMaxWidth(),
+                onOpenLyrics = {},
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 393, heightDp = 84)
+@Composable
+private fun CurrentLyricStripEmptyPreview() {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Box(
+            Modifier.fillMaxSize().background(Color(0xFF111318)).padding(horizontal = 32.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            CurrentLyricStrip(
+                lines = emptyList(),
+                positionMs = 0L,
+                reducedMotion = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 760)
+@Composable
+private fun PlayerLyricsWrappedLinePreview() {
+    val lines = remember {
+        listOf(
+            LyricLine(timeMs = 0L, text = "This longer lyric wraps naturally across the narrow phone width without stretching the row into a pill."),
+            LyricLine(timeMs = 4_000L, text = "The next lyric remains aligned with the same fixed focus point."),
+        )
+    }
+    val clock = remember { mutableLongStateOf(1_200L) }
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Box(Modifier.fillMaxSize().background(Color(0xFF111318))) {
+            PlayerLyrics(
+                lines = lines,
+                playhead = PreviewLyricPlayhead,
+                trackKey = "wrapped-preview",
+                settings = LyricsUiSettings(reduceAnimation = true),
+                clockPosition = clock,
+                focusAnchorFraction = 0.12f,
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 760)
+@Composable
+private fun PlayerLyricsRtlPreview() {
+    val lines = remember {
+        listOf(
+            LyricLine(timeMs = 0L, text = "كلما غنّى القلب عاد النور"),
+            LyricLine(timeMs = 4_000L, text = "שלום, הלילה מאיר את הדרך"),
+        )
+    }
+    val clock = remember { mutableLongStateOf(1_200L) }
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Box(Modifier.fillMaxSize().background(Color(0xFF111318))) {
+            PlayerLyrics(
+                lines = lines,
+                playhead = PreviewLyricPlayhead,
+                trackKey = "rtl-preview",
+                settings = LyricsUiSettings(reduceAnimation = true),
+                clockPosition = clock,
+                focusAnchorFraction = 0.12f,
             )
         }
     }

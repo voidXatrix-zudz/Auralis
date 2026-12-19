@@ -11,8 +11,7 @@ import com.auralis.app.ui.performance.VisualPerformanceTier
  *
  * Nothing below the app root may read DataStore, a preference int, or a hardcoded blur/alpha/outline
  * value: every glass surface reads this one immutable object through [LocalGlassConfig]. Blur and the
- * lens are fixed constants (see `GlassTokens`); the only user-controlled dimensions are
- * [dockTransparency], [glassClarity] and [outlinesEnabled].
+ * lens and frost are configured through [look], alongside the dock and outline settings.
  *
  * @property dockTransparency 0..100, user setting. 0 = fully see-through (blur/lens/rim still
  *   visible), 100 = opaque. Never a black or grey wash. Drives the dock family only.
@@ -23,6 +22,7 @@ import com.auralis.app.ui.performance.VisualPerformanceTier
  *   controller against live device conditions). The render decisions use the RESOLVED tier, so
  *   "Automatic" behaves exactly like the tier it picked.
  * @property sdkInt the runtime API level; the capability gates below are derived from it.
+ * @property look the five liquid-glass sliders from Settings > Appearance, read by every glass engine.
  */
 @Immutable
 data class GlassConfig(
@@ -32,6 +32,8 @@ data class GlassConfig(
     val performance: PerformanceMode = PerformanceMode.AUTOMATIC,
     val tier: VisualPerformanceTier = VisualPerformanceTier.MEDIUM,
     val sdkInt: Int = Build.VERSION.SDK_INT,
+    /** The five user-tunable liquid-glass controls (blur, refraction, rainbow, frost, light). */
+    val look: GlassLook = GlassLook(),
 ) {
     /** RenderEffect blur/colour controls need Android 12 (API 31). */
     val isGlassCapable: Boolean get() = sdkInt >= Build.VERSION_CODES.S

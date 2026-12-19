@@ -30,7 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.auralis.app.data.lyrics.LyricsProviderInfo
-import com.auralis.app.ui.glass.GlassSheet
+import com.auralis.app.ui.glass.GlassLiquidSheet
 
 enum class LyricsProviderRowState { FETCHING, FOUND, NOT_FOUND }
 
@@ -44,7 +44,7 @@ fun LyricsProviderPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    GlassSheet(
+    GlassLiquidSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {

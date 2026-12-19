@@ -26,9 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -37,10 +39,13 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Lens
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
@@ -56,6 +61,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -66,7 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,6 +91,8 @@ import com.auralis.app.domain.model.MusicSource
 import com.auralis.app.domain.model.PerformanceMode
 import com.auralis.app.domain.model.ReplayGainMode
 import com.auralis.app.domain.model.ThemeStyle
+import com.auralis.app.glass.backdrop.backdrops.layerBackdrop
+import com.auralis.app.glass.backdrop.backdrops.rememberLayerBackdrop
 import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.LocalDockBottomInset
 import com.auralis.app.ui.components.PlayerBackgroundSelector
@@ -212,7 +223,7 @@ fun GlassSettingsScreen(
                 }
             }
 
-            if (matches("Appearance", "theme", "glass", "clarity", "accent", "performance", "dock")) {
+            if (matches("Appearance", "theme", "glass", "clarity", "accent", "performance", "dock", "blur", "refraction", "rainbow", "frost", "light")) {
                 item {
                     SettingsGroup("Appearance", Icons.Rounded.Palette) {
                         AppearanceSection(settings, onUpdate)
@@ -501,6 +512,74 @@ private fun AppearanceSection(settings: AppSettings, onUpdate: ((AppSettings) ->
         }
     }
     Divider()
+    val look = liveConfig.look
+    fun previewLook(transform: (GlassLook) -> GlassLook) {
+        sliderDragging = true
+        preview { it.copy(look = transform(it.look)) }
+    }
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text("Liquid glass", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "Real glass bends and splits light instead of only blurring it. Every glass surface follows these.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LiquidGlassPreview(Modifier.padding(top = 12.dp))
+        if (!liveConfig.hasLens) {
+            InfoNote("Refraction and Rainbow need Android 13+ and Medium or High performance. Blur, Frost and Light still work.")
+        }
+    }
+    Divider()
+    LiquidSliderRow(
+        icon = Icons.Rounded.BlurOn,
+        title = "Blur",
+        subtitle = "How soft the backdrop looks (50% = default)",
+        valueLabel = "${look.blur}%",
+        value = look.blur,
+        onPreview = { v -> previewLook { it.copy(blur = v) } },
+        onCommit = { v -> sliderDragging = false; onUpdate { it.copy(glassBlur = v) } },
+    )
+    Divider()
+    LiquidSliderRow(
+        icon = Icons.Rounded.Lens,
+        title = "Refraction",
+        subtitle = "Bends light at the glass edge (50% = default)",
+        valueLabel = "${look.refraction}%",
+        value = look.refraction,
+        onPreview = { v -> previewLook { it.copy(refraction = v) } },
+        onCommit = { v -> sliderDragging = false; onUpdate { it.copy(glassRefraction = v) } },
+    )
+    Divider()
+    LiquidSliderRow(
+        icon = Icons.Rounded.Gradient,
+        title = "Rainbow",
+        subtitle = "Splits the bent edge into colour",
+        valueLabel = "${look.rainbow}%",
+        value = look.rainbow,
+        onPreview = { v -> previewLook { it.copy(rainbow = v) } },
+        onCommit = { v -> sliderDragging = false; onUpdate { it.copy(glassRainbow = v) } },
+    )
+    Divider()
+    LiquidSliderRow(
+        icon = Icons.Rounded.AcUnit,
+        title = "Frost",
+        subtitle = "Turns the glass milky",
+        valueLabel = "${look.frost}%",
+        value = look.frost,
+        onPreview = { v -> previewLook { it.copy(frost = v) } },
+        onCommit = { v -> sliderDragging = false; onUpdate { it.copy(glassFrost = v) } },
+    )
+    Divider()
+    LiquidSliderRow(
+        icon = Icons.Rounded.LightMode,
+        title = "Light",
+        subtitle = "Turns the bright rim light around the glass (needs outlines on)",
+        valueLabel = "${(look.lightAngleDegrees.roundToInt()) % 360}\u00B0",
+        value = look.light,
+        onPreview = { v -> previewLook { it.copy(light = v) } },
+        onCommit = { v -> sliderDragging = false; onUpdate { it.copy(glassLight = v) } },
+    )
+    Divider()
     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
         DockGlassPreview(
             fillAlpha = dockGlass.fillAlpha,
@@ -525,6 +604,11 @@ private fun AppearanceSection(settings: AppSettings, onUpdate: ((AppSettings) ->
                         it.copy(
                             dockGlassOpacity = GlassConfig.DEFAULT_DOCK_TRANSPARENCY,
                             glassClarity = GlassConfig.DEFAULT_GLASS_CLARITY,
+                            glassBlur = GlassLook.DEFAULT_BLUR,
+                            glassRefraction = GlassLook.DEFAULT_REFRACTION,
+                            glassRainbow = GlassLook.DEFAULT_RAINBOW,
+                            glassFrost = GlassLook.DEFAULT_FROST,
+                            glassLight = GlassLook.DEFAULT_LIGHT,
                         )
                     }
                 },
@@ -980,6 +1064,88 @@ private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect:
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) GlassTokens.Indigo else GlassTokens.Cream65,
+                )
+            }
+        }
+    }
+}
+
+/** One labelled 0..100 liquid-glass slider: previews live while dragging, saves on release. */
+@Composable
+private fun LiquidSliderRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    valueLabel: String,
+    value: Int,
+    onPreview: (Int) -> Unit,
+    onCommit: (Int) -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TintedIcon(icon)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = GlassTokens.SilverMuted)
+        }
+        Slider(
+            value = value.coerceIn(0, 100) / 100f,
+            onValueChange = { onPreview((it.coerceIn(0f, 1f) * 100f).roundToInt()) },
+            onValueChangeFinished = { onCommit(value) },
+            colors = violetSliderColors(),
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/**
+ * A real glass card over a striped backdrop, drawn by the same [auralisGlass] modifier as the rest
+ * of the app, so the five sliders can be judged on one surface (like the reference demo).
+ */
+@Composable
+private fun LiquidGlassPreview(modifier: Modifier = Modifier) {
+    val backdrop = rememberLayerBackdrop()
+    Box(modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(24.dp))) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .drawBehind {
+                    drawRect(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF140400), Color(0xFFB83A10), Color(0xFF2A0800)),
+                            start = Offset.Zero,
+                            end = Offset(size.width, size.height),
+                        ),
+                    )
+                    val step = 46f
+                    var x = -size.height
+                    while (x < size.width + size.height) {
+                        drawLine(
+                            Color(0xFFFF7A2F).copy(alpha = 0.55f),
+                            Offset(x, size.height),
+                            Offset(x + size.height * 0.6f, 0f),
+                            strokeWidth = 16f,
+                        )
+                        x += step
+                    }
+                },
+        )
+        CompositionLocalProvider(LocalAppBackdrop provides backdrop) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(width = 220.dp, height = 120.dp)
+                    .auralisGlass(RoundedCornerShape(28.dp), GlassRole.Panel),
+            ) {
+                Text(
+                    "Liquid glass",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = GlassTokens.Silver,
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
         }

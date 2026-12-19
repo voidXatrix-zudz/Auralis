@@ -293,7 +293,7 @@ class StreamResolver(
         ResolvedStreams.publish(videoId, stream)
         // Keep the audio host warm: PlaybackService uses the same OkHttp client, so this 2-byte range
         // request leaves a pooled connection ready for the first real read.
-        scope.launch { warmConnection(stream.url) }
+        scope.launch { warmConnection(stream.url, key) }
         val elapsed = System.currentTimeMillis() - startedAt
         StreamResolverStatus.lastResolver = (stream.resolver ?: ResolverKind.NEWPIPE).label
         StreamResolverStatus.lastResolveMs = elapsed
@@ -646,7 +646,7 @@ class StreamResolver(
      * A 2-byte ranged GET returns to OkHttp's keep-alive pool, and OkHttpDataSource in
      * [com.auralis.app.playback.PlaybackService] picks that same pooled connection up.
      */
-    private fun warmConnection(url: String) {
+    private fun warmConnection(url: String, key: String) {
         runCatching {
             val request = Request.Builder()
                 .url(url)
@@ -654,6 +654,14 @@ class StreamResolver(
                 .header("User-Agent", USER_AGENT)
                 .build()
             http.newCall(request).execute().use { response ->
+                // The same request shape the player will send: a refusal here means the real fetch
+                // would be refused too, so drop the URL now and let the tap re-resolve instead of
+                // failing on it. Only 403/410; anything else may be transient.
+                if (response.code == 403 || response.code == 410) {
+                    cache[key]?.takeIf { it.stream.url == url }?.let { cache.remove(key, it) }
+                    AppLog.w(TAG, "Prefetched stream was refused (HTTP ${response.code}); dropped from the cache")
+                    return@use
+                }
                 val body = response.body
                 // Only drain a true partial response; never download a whole file if Range is ignored.
                 if (response.code == 206) {

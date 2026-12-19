@@ -2,7 +2,6 @@ package com.auralis.app.ui.screens
 
 import com.auralis.app.domain.model.ThemeStyle
 import com.auralis.app.ui.theme.LocalThemeStyle
-import com.auralis.app.ui.glass.GlassSearchScreen
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,14 +78,16 @@ fun SearchScreen(
     onClearRecent: () -> Unit = {},
     youtubeSignedIn: Boolean = false,
     onConnectYouTube: () -> Unit = {},
+    suggestions: List<String> = emptyList(),
+    onQueryChange: (String) -> Unit = {},
 ) {
     if (LocalThemeStyle.current == ThemeStyle.GLASSMORPHIC) {
-        GlassSearchScreen(
+        SpotifySearchScreen(
             tracks, favorites, currentId, onPlay, onFavorite, playlists, onAddToPlaylist, modifier,
             onQueue, sources, onPlayNext, youtubeResults, youtubeLoading, youtubeError,
             youtubeResolvingId, onSearchYouTube, onPlayYouTube, youtubeEnabled,
             recentSearches, onSubmitSearch, onDeleteRecent, onClearRecent,
-            youtubeSignedIn, onConnectYouTube,
+            youtubeSignedIn, onConnectYouTube, suggestions, onQueryChange,
         )
         return
     }

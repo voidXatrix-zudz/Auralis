@@ -381,6 +381,10 @@ class YouTubeRepository(
     /** Best audio stream for one video: cached ~1 hour, in-flight de-duplicated, retried once. */
     suspend fun resolveStream(videoId: String): ResolvedStream = resolver.resolve(videoId)
 
+    /** Same, at an explicit quality tier (what live playback resolves for the current network). */
+    suspend fun resolveStream(videoId: String, quality: StreamQuality): ResolvedStream =
+        resolver.resolve(videoId, quality)
+
     /**
      * Fills missing title/artist/duration/artwork for a queue entry; null when unavailable.
      *

@@ -17,6 +17,7 @@ import com.auralis.app.glass.backdrop.effects.blur
 import com.auralis.app.glass.backdrop.effects.colorControls
 import com.auralis.app.glass.backdrop.effects.lens
 import com.auralis.app.glass.backdrop.highlight.Highlight
+import com.auralis.app.glass.backdrop.highlight.HighlightStyle
 import com.auralis.app.glass.backdrop.shadow.Shadow
 import com.auralis.app.logging.AppLog
 import com.auralis.app.ui.theme.GlassTokens
@@ -119,19 +120,28 @@ private fun buildAuralisGlass(
     }
 
     // --- The real glass: sample the recorded layer, blur it, tint it, gate the rim on outlines. ---
-    val blurDp = GlassMappings.blurDp(config.tier)
+    val look = config.look
+    val frost = look.frostAmount
+    val blurDp = (GlassMappings.blurDp(config.tier) * look.blurScale * (1f + GlassLook.FROST_EXTRA_BLUR * frost))
+        .coerceAtMost(GlassLook.MAX_BLUR_DP)
     return Modifier
         .clip(shape)
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                colorControls(saturation = GlassTokens.SATURATION)
+                colorControls(
+                    brightness = GlassLook.FROST_BRIGHTNESS * frost,
+                    contrast = 1f - GlassLook.FROST_CONTRAST_DROP * frost,
+                    saturation = GlassTokens.SATURATION * (1f - GlassLook.FROST_DESATURATION * frost),
+                )
                 if (blurDp > 0f) blur(radius = blurDp * density)
                 if (lens && config.hasLens && shape is CornerBasedShape) {
                     lens(
-                        refractionHeight = GlassTokens.LENS_HEIGHT_DP * density,
-                        refractionAmount = GlassTokens.LENS_AMOUNT_DP * density,
+                        refractionHeight = GlassTokens.LENS_HEIGHT_DP * density * look.refractionScale,
+                        refractionAmount = GlassTokens.LENS_AMOUNT_DP * density * look.refractionScale,
+                        chromaticAberration = look.dispersion > 0f,
+                        dispersion = look.dispersion,
                     )
                 }
             },
@@ -140,6 +150,7 @@ private fun buildAuralisGlass(
                     Highlight(
                         width = GlassTokens.RIM_WIDTH_DP.dp,
                         alpha = GlassTokens.RIM_ALPHA_TOP_LEFT,
+                        style = HighlightStyle.Default(angle = look.lightAngleDegrees),
                     )
                 }
             } else {
@@ -148,6 +159,9 @@ private fun buildAuralisGlass(
             shadow = { Shadow.Default },
             onDrawSurface = {
                 drawSurfaceTint(tintColor.copy(alpha = tintAlpha))
+                if (frost > 0f) {
+                    drawRect(androidx.compose.ui.graphics.Color.White.copy(alpha = GlassLook.FROST_MILK_ALPHA * frost))
+                }
             },
         )
 }

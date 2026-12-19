@@ -14,11 +14,13 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -65,6 +67,7 @@ import com.auralis.app.domain.model.displayName
 import com.auralis.app.domain.model.putStreamInfo
 import com.auralis.app.domain.model.streamInfo
 import com.auralis.app.data.youtube.ResolvedStream
+import com.auralis.app.data.youtube.ResolvedStreams
 import com.auralis.app.data.youtube.shortCodecLabel
 import com.auralis.app.logging.AppLog
 import kotlinx.coroutines.CoroutineScope
@@ -138,6 +141,9 @@ class PlaybackService : MediaLibraryService() {
     @Volatile private var jioCapMediaId: String? = null
     @Volatile private var jioCapKbps = 320
     private var transportPlayer: TransportPlayer? = null
+    /** Background fetch of the next song's bytes into the audio cache; see [AudioReadAhead]. */
+    private var readAhead: AudioReadAhead? = null
+    private val readAheadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Favourite ids (local library) and liked-song ids (YouTube) mirrored from Room. */
     private var favoriteIds: Set<String> = emptySet()
@@ -197,11 +203,44 @@ class PlaybackService : MediaLibraryService() {
         // the googlevideo host. content:// and file:// still use the default data sources.
         val httpFactory = OkHttpDataSource.Factory((application as AuralisApp).container.playbackHttp)
             .setUserAgent(YOUTUBE_USER_AGENT)
-        val resolvingFactory = ResolvingDataSource.Factory(
-            DefaultDataSource.Factory(this, httpFactory),
-        ) { dataSpec ->
-            resolveRemoteUri(dataSpec)
+        // Streamed audio is read as bounded range requests (googlevideo paces a long open-ended read
+        // to roughly playback speed), and a song with a complete cached copy skips the network and
+        // the resolver altogether. Everything else behaves exactly as before.
+        val appContainer = (application as AuralisApp).container
+        val playbackCache = appContainer.playbackCache
+        playbackCache.modeProvider = {
+            CacheMode(
+                com.auralis.app.data.network.NetworkQuality.effective(this, settings),
+                settings.jioSaavnEnabled && settings.jioSaavnFirst,
+            )
         }
+        playbackCache.onServedFromCache = { videoId, meta -> announceCachedStream(videoId, meta) }
+        readAheadScope.launch { runCatching { playbackCache.warmUp() } }
+        val streamHttpFactory: DataSource.Factory =
+            if (PlaybackTuning.RANGED_PLAYBACK) RangedDataSource.Factory(httpFactory, PlaybackTuning.RANGE_CHUNK_BYTES)
+            else httpFactory
+        val resolvingFactory = playbackCache.routedFactory(
+            ResolvingDataSource.Factory(
+                DefaultDataSource.Factory(this, streamHttpFactory),
+            ) { dataSpec ->
+                resolveRemoteUri(dataSpec)
+            },
+        )
+        val cacheFiller = AudioCacheFiller(
+            context = this,
+            cache = playbackCache,
+            http = appContainer.playbackHttp,
+            youtube = appContainer.youtube,
+            jioSaavn = appContainer.jioSaavn,
+            settings = { settings },
+        )
+        readAhead = AudioReadAhead(
+            scope = readAheadScope,
+            delayMs = PlaybackTuning.READ_AHEAD_DELAY_MS,
+            lookahead = PlaybackTuning.READ_AHEAD_DEPTH,
+            isAllowed = cacheFiller::isAllowed,
+            fill = cacheFiller::fill,
+        )
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
@@ -249,10 +288,12 @@ class PlaybackService : MediaLibraryService() {
                 }
                 // The heart always reflects the song that is playing now, never the previous one.
                 refreshMediaButtons()
+                scheduleReadAhead(ownedPlayer)
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 transportPlayer?.fulfillPendingNext()
+                scheduleReadAhead(ownedPlayer)
                 val current = ownedPlayer.currentMediaItem ?: return
                 val radio = current.mediaMetadata.extras?.getBoolean(RADIO_CONTEXT_EXTRA) == true
                 if (radio && ownedPlayer.playbackState == Player.STATE_ENDED) {
@@ -313,6 +354,13 @@ class PlaybackService : MediaLibraryService() {
                 if (retryMediaId != mediaId) {
                     retryMediaId = mediaId
                     retryCount = 0
+                }
+                // A failure may come from a damaged cached copy: forget it (so the retry below plays
+                // live) and stop read-ahead from fetching the same song again this session.
+                if (mediaId?.startsWith(YOUTUBE_TRACK_PREFIX) == true && isRetryableStreamError(error)) {
+                    val failedId = mediaId.removePrefix(YOUTUBE_TRACK_PREFIX)
+                    playbackCache.invalidate(failedId)
+                    playbackCache.deny(failedId)
                 }
                 // a remote stream can fail because its signed URL expired or was blocked
                 // (403/410) or the source broke. Re-resolve with the OTHER resolver and resume the
@@ -474,6 +522,9 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         cancelSleepTimer()
         stopTicker()
+        readAhead?.cancel()
+        readAhead = null
+        readAheadScope.cancel()
         scope.cancel()
         AudioEffectsEngine.release()
         if (outputCallbackRegistered) {
@@ -689,9 +740,22 @@ class PlaybackService : MediaLibraryService() {
             val artwork = track.artKey?.let { File(filesDir, "artwork/$it.jpg").takeIf(File::isFile) }
             if (artwork != null) metadata.setArtworkUri(Uri.fromFile(artwork))
         }
+        // Carry the identity the JioSaavn match needs. Browsing clients (Android Auto, the media
+        // notification) and restored queues build items here rather than in PlaybackController, and
+        // without these parameters a YouTube item could never be matched to its JioSaavn copy.
+        val base = Uri.parse(track.uri)
+        val mediaUri = if (base.scheme == YOUTUBE_PLAYBACK_SCHEME && base.getQueryParameter("title") == null) {
+            base.buildUpon()
+                .appendQueryParameter("title", track.title)
+                .appendQueryParameter("artist", track.artist)
+                .appendQueryParameter("duration", track.durationMs.toString())
+                .build()
+        } else {
+            base
+        }
         return MediaItem.Builder()
             .setMediaId(track.id)
-            .setUri(Uri.parse(track.uri))
+            .setUri(mediaUri)
             .setMimeType(track.mime.takeIf { it.startsWith("audio/") })
             .setMediaMetadata(metadata.build())
             .build()
@@ -886,6 +950,50 @@ class PlaybackService : MediaLibraryService() {
         ResolverKind.NEWPIPE -> "NewPipe"
         ResolverKind.YOUTUBEJS -> "YouTube.js"
         null -> "Unknown"
+    }
+
+    /** Asks [AudioReadAhead] to fetch the song(s) that will play next; a no-op when the list is unchanged. */
+    private fun scheduleReadAhead(p: Player) {
+        val ahead = readAhead ?: return
+        ahead.onUpcoming(upcomingYouTubeTracks(p, PlaybackTuning.READ_AHEAD_DEPTH))
+    }
+
+    /** The next [limit] queue entries in playback order (shuffle and repeat aware) that stream from YouTube. */
+    private fun upcomingYouTubeTracks(p: Player, limit: Int): List<UpcomingTrack> {
+        val timeline = p.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val result = ArrayList<UpcomingTrack>(limit)
+        val seen = HashSet<Int>()
+        var index = p.currentMediaItemIndex
+        seen.add(index)
+        repeat(limit) {
+            index = timeline.getNextWindowIndex(index, p.repeatMode, p.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET || !seen.add(index)) return result
+            val item = p.getMediaItemAt(index)
+            val uri = item.localConfiguration?.uri?.toString() ?: return@repeat
+            val videoId = videoIdFromPlaybackUri(uri) ?: return@repeat
+            result += UpcomingTrack(item.mediaId, videoId, uri)
+        }
+        return result
+    }
+
+    /**
+     * A song that starts from the audio cache never runs a resolver, so publish here what the
+     * resolver would have: the stream label for Now Playing / Audio Info, and the JioSaavn retry
+     * state the error handler relies on.
+     */
+    private fun announceCachedStream(videoId: String, meta: CachedStreamMeta) {
+        val mediaId = YOUTUBE_TRACK_PREFIX + videoId
+        if (meta.kind == CachedStreamMeta.KIND_JIO) {
+            jioServedMediaId = mediaId
+            jioServedKbps = meta.kbps
+            val info = StreamInfo(StreamSource.JIOSAAVN, "${meta.kbps} kbps AAC", "AAC", "MP4", meta.kbps)
+            recordStreamChoice(mediaId, info, "Stream: JioSaavn ${meta.kbps} kbps (from cache)")
+            return
+        }
+        val resolved = meta.toResolvedStream() ?: return
+        ResolvedStreams.publish(videoId, resolved)
+        recordStreamChoice(mediaId, resolved.toStreamInfo(), "Stream: YouTube (${resolverLabel(resolved.resolver)}, from cache)")
     }
 
     private fun recordStreamChoice(mediaId: String, info: StreamInfo, message: String) {

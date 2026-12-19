@@ -347,6 +347,10 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     /** YouTube source: search results, in-flight lookup and per-row resolve state. */
     private val _youtubeSearch = MutableStateFlow(YouTubeSearchUiState())
     val youtubeSearch = _youtubeSearch.asStateFlow()
+    /** Live query completions for the Search box; anonymous InnerTube call, cached per prefix. */
+    private val _searchSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val searchSuggestions = _searchSuggestions.asStateFlow()
+    private var suggestionJob: Job? = null
     private val _youtubeResolvingId = MutableStateFlow<String?>(null)
     val youtubeResolvingId = _youtubeResolvingId.asStateFlow()
     /** Signed-in YouTube Music session; drives login UI and InnerTube auth headers. */
@@ -3419,6 +3423,21 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             } finally {
                 jioMetadataJobs.remove(track.id)
             }
+        }
+    }
+
+    /** Called on every keystroke; the newest prefix cancels the previous lookup. */
+    fun updateSearchSuggestions(query: String) {
+        suggestionJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _searchSuggestions.value = emptyList()
+            return
+        }
+        suggestionJob = viewModelScope.launch {
+            delay(80)
+            val list = runCatching { container.youtube.suggestions(trimmed) }.getOrDefault(emptyList())
+            _searchSuggestions.value = list.filter { it.isNotBlank() }.distinct().take(6)
         }
     }
 

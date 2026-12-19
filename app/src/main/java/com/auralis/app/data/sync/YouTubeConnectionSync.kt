@@ -88,6 +88,13 @@ class YouTubeConnectionSync(
             }
             return true
         }
+        if (local != null && store.ownerId() == null) {
+            // Signed in to YouTube before Clerk: adopt the session for this account and upload it
+            // instead of wiping it.
+            store.bindOwner(userId)
+            scheduleUpload()
+            return true
+        }
         if (local != null || store.hasStoredBlob() || store.ownerId() != null) {
             store.clear(SessionClearRules.USER_MISMATCH)
             withContext(Dispatchers.Main) { clearYouTubeWebSessionCookies() }
@@ -155,7 +162,7 @@ class YouTubeConnectionSync(
                 AppLog.i(TAG, "YouTube login saved")
                 true
             }
-            result == null || result.status >= 500 || result.status == 429 -> {
+            result == null || result.status >= 500 || result.status == 429 || result.status == 401 || result.status == 408 -> {
                 if (result != null) logFailure(result.status) else AppLog.w(TAG, "YouTube sync failed")
                 false
             }
@@ -176,7 +183,7 @@ class YouTubeConnectionSync(
                 store.setPendingDeleteOwnerHash(null)
                 true
             }
-            result == null || result.status >= 500 || result.status == 429 -> false
+            result == null || result.status >= 500 || result.status == 429 || result.status == 401 || result.status == 408 -> false
             else -> { logFailure(result.status); true }
         }
     }

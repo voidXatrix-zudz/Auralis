@@ -95,6 +95,11 @@ private object Keys {
     val dockGlassBlurLegacy = intPreferencesKey("dock_glass_blur")
     val glassClarity = intPreferencesKey("glass_clarity")
     val glassOutlines = booleanPreferencesKey("glass_outlines")
+    val glassBlur = intPreferencesKey("glass_blur")
+    val glassRefraction = intPreferencesKey("glass_refraction")
+    val glassRainbow = intPreferencesKey("glass_rainbow")
+    val glassFrost = intPreferencesKey("glass_frost")
+    val glassLight = intPreferencesKey("glass_light")
     val autoScan = booleanPreferencesKey("auto_scan_enabled")
     val includeSubfolders = booleanPreferencesKey("include_subfolders")
     val playerBackground = stringPreferencesKey("player_background")
@@ -321,6 +326,11 @@ class SettingsRepository(private val context: Context) {
                 ).coerceIn(0, 100),
             glassClarity = (this[Keys.glassClarity] ?: d.glassClarity).coerceIn(0, 100),
             glassOutlines = this[Keys.glassOutlines] ?: d.glassOutlines,
+            glassBlur = (this[Keys.glassBlur] ?: d.glassBlur).coerceIn(0, 100),
+            glassRefraction = (this[Keys.glassRefraction] ?: d.glassRefraction).coerceIn(0, 100),
+            glassRainbow = (this[Keys.glassRainbow] ?: d.glassRainbow).coerceIn(0, 100),
+            glassFrost = (this[Keys.glassFrost] ?: d.glassFrost).coerceIn(0, 100),
+            glassLight = (this[Keys.glassLight] ?: d.glassLight).coerceIn(0, 100),
             autoScanEnabled = this[Keys.autoScan] ?: d.autoScanEnabled,
             includeSubfolders = this[Keys.includeSubfolders] ?: d.includeSubfolders,
             playerBackground = enumOr(this[Keys.playerBackground], d.playerBackground),
@@ -432,6 +442,11 @@ class SettingsRepository(private val context: Context) {
         this.remove(Keys.dockGlassBlurLegacy)
         this[Keys.glassClarity] = s.glassClarity
         this[Keys.glassOutlines] = s.glassOutlines
+        this[Keys.glassBlur] = s.glassBlur.coerceIn(0, 100)
+        this[Keys.glassRefraction] = s.glassRefraction.coerceIn(0, 100)
+        this[Keys.glassRainbow] = s.glassRainbow.coerceIn(0, 100)
+        this[Keys.glassFrost] = s.glassFrost.coerceIn(0, 100)
+        this[Keys.glassLight] = s.glassLight.coerceIn(0, 100)
         this[Keys.autoScan] = s.autoScanEnabled
         this[Keys.includeSubfolders] = s.includeSubfolders
         this[Keys.playerBackground] = s.playerBackground.name

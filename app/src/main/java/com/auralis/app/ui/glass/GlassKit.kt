@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -115,8 +116,8 @@ fun GlassPanel(
 }
 
 /**
- * Smoked-glass confirmation dialog with pill buttons. Dialogs live in their own window, so they
- * cannot sample the app backdrop; they use the same tint/outline optics instead of Haze.
+ * Smoked-glass confirmation dialog with pill buttons. It uses the in-window glass portal when
+ * available and falls back to a window-backed surface otherwise.
  */
 @Composable
 fun GlassDialog(
@@ -127,6 +128,31 @@ fun GlassDialog(
     onDismiss: () -> Unit,
     dismissLabel: String = "Cancel",
 ) {
+    val portal = LocalGlassPortal.current
+    if (portal != null && portal.hostView === LocalView.current) {
+        GlassPortalDialog(
+            portal = portal,
+            onDismissRequest = onDismiss,
+            dismissOnOutsideTap = true,
+            dismissOnBack = true,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = GlassTokens.Silver)
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 22.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GlassGhostButton(dismissLabel, onDismiss, Modifier.weight(1f))
+                    GlassPrimaryButton(confirmLabel, onConfirm, Modifier.weight(1f))
+                }
+            }
+        }
+        return
+    }
+
     val glass = LocalDockGlassStyle.current
     val shape = RoundedCornerShape(GlassTokens.RadiusCard)
     val enter = remember { Animatable(0.92f) }
@@ -181,9 +207,8 @@ fun GlassDialog(
 }
 
 /**
- * Glass dialog used for text prompts (connect/confirm). Dialogs live in their own window, so the
- * shared [DialogBackdropBlur] blurs the app behind on API 31+, a strong black scrim removes the
- * busy content from under the text, and [glassWindowSurface] adds the palette fill and hairline.
+ * Glass dialog used for text prompts (connect/confirm). It uses the in-window portal when
+ * available, with a window blur and tint as its fallback.
  */
 @Composable
 fun GlassAlertDialog(
@@ -197,6 +222,38 @@ fun GlassAlertDialog(
     extraLabel: String? = null,
     onExtra: (() -> Unit)? = null,
 ) {
+    val portal = LocalGlassPortal.current
+    if (portal != null && portal.hostView === LocalView.current) {
+        GlassPortalDialog(
+            portal = portal,
+            onDismissRequest = onDismissRequest,
+            dismissOnOutsideTap = true,
+            dismissOnBack = true,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = GlassTokens.Silver)
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) { Text(dismissLabel) }
+                    if (extraLabel != null && onExtra != null) {
+                        TextButton(onClick = onExtra) { Text(extraLabel) }
+                    }
+                    TextButton(onClick = onConfirm) { Text(confirmLabel) }
+                }
+            }
+        }
+        return
+    }
+
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DialogBackdropBlur()
         Box(Modifier.fillMaxSize()) {

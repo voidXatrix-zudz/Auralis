@@ -619,10 +619,20 @@ internal fun lrcLine(timeMs: Long, words: List<Pair<Long, String>>, text: String
         val value = text.orEmpty()
         return if (value.isEmpty()) "[${lrcTimestamp(timeMs)}]" else "[${lrcTimestamp(timeMs)}]$value"
     }
+    // Syllable rows ("wa", "nna") must not gain a space the line text does not have: a space is
+    // added unless the word is found in the line text and is followed directly by another letter.
+    val lineText = text.orEmpty()
+    var cursor = 0
     return buildString {
         append('[').append(lrcTimestamp(timeMs)).append(']')
         words.forEach { (time, word) ->
-            append('<').append(lrcTimestamp(time)).append('>').append(word).append(' ')
+            append('<').append(lrcTimestamp(time)).append('>').append(word)
+            val at = if (lineText.isEmpty()) -1 else lineText.indexOf(word, cursor)
+            val found = at >= 0 && lineText.substring(cursor, at).isBlank()
+            val end = at + word.length
+            if (found) cursor = end
+            val boundary = !found || end >= lineText.length || lineText[end].isWhitespace()
+            if (boundary) append(' ')
         }
     }.trimEnd()
 }

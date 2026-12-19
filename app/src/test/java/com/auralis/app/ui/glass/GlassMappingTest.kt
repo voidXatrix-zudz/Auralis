@@ -72,13 +72,13 @@ class GlassMappingTest {
         assertEquals(1f, GlassMappings.outlineAlpha(true), 0f)
     }
 
-    // --- fixed per-tier constants ----------------------------------------------------------
+    // --- fixed per-tier base radius; GlassLook scales this in the renderers ----------------
 
     @Test
-    fun `blur radius is fixed per tier and never slider driven`() {
-        assertEquals(10f, GlassMappings.blurDp(VisualPerformanceTier.HIGH), 0f)
-        assertEquals(10f, GlassMappings.blurDp(VisualPerformanceTier.MEDIUM), 0f)
-        assertEquals(16f, GlassMappings.blurDp(VisualPerformanceTier.LOW), 0f)
+    fun `base blur radius follows the tier tokens`() {
+        assertEquals(GlassTokens.BLUR_DP_HIGH, GlassMappings.blurDp(VisualPerformanceTier.HIGH), 0f)
+        assertEquals(GlassTokens.BLUR_DP_MEDIUM, GlassMappings.blurDp(VisualPerformanceTier.MEDIUM), 0f)
+        assertEquals(GlassTokens.BLUR_DP_LOW, GlassMappings.blurDp(VisualPerformanceTier.LOW), 0f)
     }
 
     @Test

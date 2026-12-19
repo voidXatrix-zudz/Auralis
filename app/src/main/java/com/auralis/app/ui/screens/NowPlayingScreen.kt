@@ -84,6 +84,13 @@ import com.auralis.app.ui.components.QualityBadgeContent
 import com.auralis.app.ui.components.qualityBadgeContent
 import com.auralis.app.ui.components.rememberBluetoothAudioOutputName
 
+/**
+ * Landscape used to fall back to the pre-Blend layouts, so rotating the phone swapped the Now
+ * Playing screen for a different design. The Blend screen now owns both orientations. Flip this
+ * to true only to bring the old landscape layouts back for comparison.
+ */
+private const val LEGACY_LANDSCAPE_LAYOUTS = false
+
 @Composable
 fun NowPlayingScreen(
     track: Track,
@@ -142,10 +149,9 @@ fun NowPlayingScreen(
     DisposableEffect(track.id) {
         onDispose { onCancelLyricsProviderFetch(track.id) }
     }
-    // The blended layout is the portrait Now Playing screen for both themes. Landscape keeps the
-    // previous layouts: a full-bleed square art column does not fit a phone held sideways.
-    val configuration = LocalConfiguration.current
-    if (configuration.screenHeightDp >= configuration.screenWidthDp) {
+    // The blended layout is the Now Playing screen for both themes and both orientations; it
+    // switches to its own landscape arrangement internally (see BlendNowPlayingScreen).
+    if (!LEGACY_LANDSCAPE_LAYOUTS) {
         BlendNowPlayingScreen(
             track = track,
             queue = queue,

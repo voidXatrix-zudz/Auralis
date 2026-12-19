@@ -51,7 +51,7 @@ class GlassConfigRepository(
                     "GlassConfig dock=${config.dockTransparency} clarity=${config.glassClarity} " +
                         "outlines=${if (config.outlinesEnabled) "on" else "off"} " +
                         "perf=${config.performance.name} lens=${config.hasLens} " +
-                        "blurDp=${GlassMappings.blurDp(config.tier).toInt()}",
+                        "blurDp=${GlassMappings.blurDp(config.tier).toInt()} look=${config.look}",
                 )
             }
             .stateIn(
@@ -103,6 +103,13 @@ class GlassConfigRepository(
             performance = performanceProfile,
             tier = resolvedTier,
             sdkInt = sdkInt,
+            look = GlassLook(
+                blur = glassBlur,
+                refraction = glassRefraction,
+                rainbow = glassRainbow,
+                frost = glassFrost,
+                light = glassLight,
+            ).coerced(),
         )
 }
 

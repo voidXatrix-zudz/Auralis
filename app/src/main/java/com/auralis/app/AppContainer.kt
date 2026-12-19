@@ -134,7 +134,14 @@ class AppContainer(context: Context) {
             .writeTimeout(5, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
+            // Stock OkHttp allows 5 in-flight requests per host; a playing stream, a read-ahead and a
+            // resolve against the same CDN host would otherwise queue behind each other.
+            .dispatcher(okhttp3.Dispatcher().apply {
+                maxRequestsPerHost = com.auralis.app.playback.PlaybackTuning.HTTP_MAX_REQUESTS_PER_HOST
+            })
+            .connectionPool(
+                okhttp3.ConnectionPool(com.auralis.app.playback.PlaybackTuning.HTTP_POOL_IDLE_CONNECTIONS, 5, TimeUnit.MINUTES),
+            )
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
             .build()
     }
@@ -149,6 +156,13 @@ class AppContainer(context: Context) {
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .writeTimeout(0, TimeUnit.MILLISECONDS)
             .build()
+    }
+    /**
+     * Disk cache of complete songs read ahead of the queue. One instance per process (a SimpleCache
+     * can only be opened once); it never blocks playback and degrades to "no cache" on any error.
+     */
+    val playbackCache: com.auralis.app.playback.PlaybackCache by lazy {
+        com.auralis.app.playback.PlaybackCache(appContext)
     }
     /** YouTube source: keyless search + lazily resolved audio stream URLs. */
     val youtubeAuth by lazy { com.auralis.app.data.youtube.YouTubeAuthStore(appContext) }

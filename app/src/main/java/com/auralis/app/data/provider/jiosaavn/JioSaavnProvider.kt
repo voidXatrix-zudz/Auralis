@@ -302,9 +302,20 @@ class JioSaavnProvider(private val client: OkHttpClient) : MusicProvider<JioSaav
     private fun matches(title: String, artist: String, duration: Int?, candidate: JioSaavnTrack): Boolean {
         val wanted = normalizeForMatch(title)
         if (wanted.isBlank() || wanted != normalizeForMatch(candidate.title)) return false
-        if (!artistsOverlap(artist, candidate.artists)) return false
-        return duration != null && duration > 0 && candidate.durationSeconds > 0 &&
-            kotlin.math.abs(duration - candidate.durationSeconds) <= DURATION_TOLERANCE_SECONDS
+        // "Unknown artist" is what the Home card mapper writes when a card has no subtitle; it is
+        // the absence of artist information, not an artist name, so it cannot rule a match out.
+        val knownArtist = artist.isNotBlank() && normalizeForMatch(artist) != "unknown artist"
+        if (knownArtist && !artistsOverlap(artist, candidate.artists)) return false
+        val requested = duration?.takeIf { it > 0 }
+        val actual = candidate.durationSeconds.takeIf { it > 0 }
+        if (requested != null && actual != null) {
+            return kotlin.math.abs(requested - actual) <= DURATION_TOLERANCE_SECONDS
+        }
+        // Home shelves are parsed from YouTube's two-row cards, which carry no duration at all
+        // (durationMs = 0). An exact normalized title plus a matching artist is already a strong
+        // identification, so play the JioSaavn copy instead of silently falling back to YouTube.
+        // With no artist either, there is nothing left to verify; stay strict in that case.
+        return knownArtist
     }
 
     private fun explainMismatch(title: String, artist: String, duration: Int?, c: JioSaavnTrack): String {

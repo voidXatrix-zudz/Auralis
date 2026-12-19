@@ -2,7 +2,7 @@
 
 Persistent working memory for this repository. **Code is truth.** If a doc disagrees with code, record it here and follow the code. Re-read this file after any summary/compaction and update `DONE` / `NEXT` after every step.
 
-Last full read: 2026-11-28. No code changed. Nothing built, installed or run.
+Last full read: 2026-12-08. Settings sources/app patch applied and statically reviewed; build and device checks were not run per request. Fast playback patch applied; the six-phase Now Playing port is committed; debug and release builds succeeded. Focused port tests passed; the full JVM suite still has 2 unrelated existing failures. Nothing installed or run on a device.
 
 ---
 
@@ -87,6 +87,9 @@ Honourable mention: **Room schema/migrations v11** — every entity/DAO change n
 ---
 
 ## DONE
+- Built `:app:assembleRelease` with JDK 21. APK signature verified with `apksigner` (APK Signature Scheme v2). The configured store resolves to the default Android debug keystore, so this is a debug-key-signed release build, not production-key signed. Artifact: `app/build/outputs/apk/release/app-release.apk` (27,807,836 bytes; SHA-256 `75C35AD7A776A3864ACEFD0C3B7A6CFA45B87416C6DB4B44AF60B262C41D0FEC`). Build succeeded with D8/L8 Kotlin metadata warnings (Kotlin metadata 2.4 vs tools support through 2.3); not installed or run on device.
+- Applied `auralis-fast-playback.patch` after clean status and successful `git apply --check --ignore-whitespace`. No hunks were hand-edited. Added bounded ranged playback, complete-song disk cache/read-ahead, cache metadata routing, resolver warm-up invalidation, and OkHttp capacity tuning. Compile fixes: declared Media3 1.7.1 `media3-datasource` and `media3-database`; used `PlaceholderDataSource` because Media3 renamed `DummyDataSource`; called `ContentMetadataMutations.setContentLength(mutations, length)` per the Java API. `:app:compileDebugKotlin` passed. `testDebugUnitTest`: 427 tests, 2 failures in untouched `SessionClearRulesTest` and `GlassMappingTest`; the three new classes `AudioReadAheadTest` (5), `PlaybackCacheKeysTest` (6), and `RangedDataSourceMathTest` (5) passed. `git diff --check` passed; edited files remain CRLF. No adb, emulator, or APK install.
+- Completed the six-phase BitChord-inspired Now Playing port in separate commits through phase 6: independent lyrics model/clock/renderer, Apache backdrop port, clean-room liquid-glass material, portrait player wiring, and `PORTING_NOTES.md` with §7.5 parity/TODOs. Focused port tests passed; the full suite ran 436 tests with only the same 2 failures described above. `:app:assembleDebug` and `:app:assembleRelease` succeeded. Signed APK copied to `C:\Users\Dipanjan\Downloads\AURALIS-release-signed.apk`; signature is APK v2 with the local Android debug key, not a production key. Not visually rendered or device-tested.
 
 - Read root/build wiring: `README.md`, `CHANGELOG.md`, `settings.gradle.kts`, root `build.gradle.kts`, `app/build.gradle.kts`, `gradle/libs.versions.toml`, `AndroidManifest.xml`.
 - Read app entry/DI: `AuralisApp.kt`, `AppContainer.kt`, `MainActivity.kt`, `CrashReportActivity.kt`.
@@ -104,14 +107,23 @@ Honourable mention: **Room schema/migrations v11** — every entity/DAO change n
 - Built the debug APK on request: `gradlew.bat assembleDebug` with JDK 21 (`C:\Program Files\Eclipse Adoptium\jdk-21.0.13.9-hotspot`; system Java is 25, which this Gradle/AGP combo should not use). `BUILD SUCCESSFUL in 49s`, 0 errors. Artifact: `app/build/outputs/apk/debug/app-debug.apk` (37,272,349 bytes; SHA-256 `2C815D92…F7349D`), copied to `C:\Users\Dipanjan\Desktop\AURALIS-debug-1.5.1.apk`. Non-fatal D8 warnings about Kotlin metadata (R8 8.13 vs Kotlin 2.4.21). Not installed or run.
 
 ## NEXT
+- Perform the documented Now Playing checks on API 30 / 31 / 33+, including pause, seek, background, rotation, and reduced motion, when a device is available. Do not use adb or an emulator unless explicitly asked.
+- If the owner wants a store-ready APK, sign the release with the production keystore; the current local signing material is the Android debug keystore.
+- Verify fast playback on device when available: on Wi-Fi, wait ~15 s after starting an album, press Next onto a logged read-ahead song, then try a cached song in airplane mode. Do not run adb or an emulator unless explicitly asked.
 
 - Await the owner's on-device result for the Now Playing glass controls. If asked to adjust: re-read this brief + `PlayerGlass.kt`/`AuralisGlass.kt`/the portrait branch of `NowPlayingBlend.kt`, then make the smallest clean change. Do not touch landscape/`GlassNowPlaying`, the dock, `GlassTokens`, `AuralisRoot`, the vendored backdrop, or the player sheets/dialogs.
 - Await on-device review of Settings liquid glass on Android 13+, API 31/32 and Normal/older-device fallback. Do not build or use adb unless explicitly asked.
 
+### Settings sources/app
+
+- DONE — Applied `settings-sources-app.patch`; added the Sources and App routes, metadata ordering and launch-update preference. The Settings UI and routes were statically reviewed. Existing Search changes in `AuralisRoot.kt` were preserved. The missing-key status remains visible on Last.fm even while its provider is off.
+- NEXT — Owner builds and runs the Settings checklist, including navigation, source toggles/order, persistence after restart, and manual versus launch update checks.
+- DO-NOT — Do not run ADB, emulators, Android SDK tools or builds for this task. Keep the legacy Settings files, glass engine and unrelated routes outside scope.
+
 ### Recents play
 
-- DONE: Stored playable YouTube and local track identifiers with metadata in `auralis_search_recents`; recent song rows play through existing callbacks without searching, while legacy entries fall back to search.
-- NEXT: Owner builds and verifies persistence, playback, legacy fallback, same-title songs and local picks. No build or device checks were run per request.
+- DONE — Persisted playable YouTube and local track identifiers with metadata in `auralis_search_recents`; recent song rows play through the existing callbacks without searching, while legacy entries fall back to search. Identity-based keys preserve different songs with the same title and artist, and `DOT` renders song subtitles without a literal bullet. Local search result taps now save picks too.
+- NEXT — Owner builds and verifies persistence after reopening, instant recents playback, legacy fallback, same-title tracks and local picks. No build or device checks were run per request.
 
 ## OPEN QUESTIONS
 

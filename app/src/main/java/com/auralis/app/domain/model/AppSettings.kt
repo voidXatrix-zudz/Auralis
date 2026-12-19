@@ -46,6 +46,16 @@ data class AppSettings(
     val glassClarity: Int = 60,
     /** Draw the 1dp specular hairline on glass surfaces. */
     val glassOutlines: Boolean = true,
+    /** Liquid glass "Blur": 0..100, 50 = the built-in blur strength. */
+    val glassBlur: Int = 50,
+    /** Liquid glass "Refraction": 0..100, 50 = the built-in lens strength. */
+    val glassRefraction: Int = 50,
+    /** Liquid glass "Rainbow" edge (colour split): 0..100, 0 = off. */
+    val glassRainbow: Int = 0,
+    /** Liquid glass "Frost" (milky glass): 0..100, 0 = clear. */
+    val glassFrost: Int = 0,
+    /** Liquid glass "Light" direction: 0..100 turns the highlight a full circle, 0 = built-in angle. */
+    val glassLight: Int = 0,
     /** Watch MediaStore/folders for new, changed and removed songs and update the library automatically. */
     val autoScanEnabled: Boolean = true,
     /** Include songs from subfolders of each chosen music folder. */

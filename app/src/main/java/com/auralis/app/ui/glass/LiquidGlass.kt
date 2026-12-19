@@ -150,7 +150,14 @@ private fun dockRim(): Brush = Brush.linearGradient(
 fun glassWindowPanelColor(): Color {
     val config = LocalGlassConfig.current
     val blurAllowed = LocalGlassBlurAllowed.current
-    val blurDp = if (blurAllowed) GlassMappings.blurDp(config.tier) else 0f
+    val blurDp = if (blurAllowed) {
+        (
+            GlassMappings.blurDp(config.tier) * config.look.blurScale *
+                (1f + config.look.frostAmount * GlassLook.FROST_EXTRA_BLUR)
+            ).coerceAtMost(GlassLook.MAX_BLUR_DP)
+    } else {
+        0f
+    }
     val canBlur = Build.VERSION.SDK_INT >= 31 && blurDp > 0.5f
     val alpha = if (canBlur) {
         // "High panel tint" : the window cannot sample the layer, so lean solid.
@@ -158,7 +165,12 @@ fun glassWindowPanelColor(): Color {
     } else {
         GlassMapping.WINDOW_NO_BLUR_TINT
     }
-    return GlassTokens.Canvas.copy(alpha = alpha)
+    val panel = GlassTokens.Canvas.copy(alpha = alpha)
+    return androidx.compose.ui.graphics.lerp(
+        panel,
+        GlassTokens.Cream.copy(alpha = panel.alpha),
+        config.look.frostAmount * GlassLook.FROST_MILK_ALPHA,
+    )
 }
 
 /**
@@ -183,14 +195,21 @@ fun Modifier.glassWindowSurface(
 /**
  * Blurs the app content behind a dialog/sheet/popup window on Android 12+. Those windows do not
  * sample the Activity's layer, so this is how the glass setting reaches them. The radius follows the
- * same fixed [GlassTokens] constant as every other surface.
+ * configured blur radius, with the same cap as the in-window renderer.
  */
 @Composable
 fun DialogBackdropBlur() {
     val view = LocalView.current
     val config = LocalGlassConfig.current
     val blurAllowed = LocalGlassBlurAllowed.current
-    val radiusDp = if (blurAllowed) GlassMappings.blurDp(config.tier) else 0f
+    val radiusDp = if (blurAllowed) {
+        (
+            GlassMappings.blurDp(config.tier) * config.look.blurScale *
+                (1f + config.look.frostAmount * GlassLook.FROST_EXTRA_BLUR)
+            ).coerceAtMost(GlassLook.MAX_BLUR_DP)
+    } else {
+        0f
+    }
     val radiusPx = with(LocalDensity.current) { radiusDp.dp.roundToPx() }
     LaunchedEffect(radiusPx) {
         if (Build.VERSION.SDK_INT < 31) return@LaunchedEffect

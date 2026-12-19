@@ -36,7 +36,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -89,8 +92,10 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import com.auralis.ui.nowplaying.LyricPlayhead
 import com.auralis.ui.nowplaying.LyricsUiSettings
+import com.auralis.app.ui.theme.LyricsTypography
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -101,7 +106,6 @@ import kotlin.math.max
 import kotlin.math.min
 
 private const val PANEL_ALPHA_UNSYNCED = 0.45f
-private const val STRIP_ALPHA_UNSYNCED = 0.55f
 private const val GLOW_ALPHA = 0.62f
 private const val ACTIVE_GLOW_BLUR_DP = 6f
 private const val GLOW_ROOM_DP = 10f
@@ -111,11 +115,12 @@ private const val LINE_SETTLE_MS = 400
 private const val TRANSLATION_MOTION_MS = 540
 private const val PARTICLES_PER_VOICE = 18
 private const val SAME_CLOCK_NANOS = 250_000_000L
+private const val STRIP_FONT_SIZE_SP = 16
 private const val STRIP_LINE_HEIGHT_SP = 20
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
 private val WIDE_ALPHA_FALLOFF = listOf(1f, 0.8f, 0.7f, 0.58f, 0.46f)
 private val PHONE_ALPHA_FALLOFF = listOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
-private val BLUR_FALLOFF_DP = listOf(0f, 1f, 1f, 1.7f, 2.4f)
+private val BLUR_FALLOFF_DP = listOf(0f, 0.7f, 0.7f, 1.1f, 1.5f)
 
 /** Lyrics panel and its clock. The frame loop exists only while playing in the foreground. */
 @Composable
@@ -123,12 +128,12 @@ fun PlayerLyrics(
     lines: List<LyricLine>,
     playhead: LyricPlayhead,
     trackKey: Any,
-    settings: LyricsUiSettings = LyricsUiSettings(),
     modifier: Modifier = Modifier,
+    settings: LyricsUiSettings = LyricsUiSettings(),
     clockPosition: State<Long>? = null,
-    controlsHidden: Boolean = false,
-    onRevealControls: () -> Unit = {},
+    onToggleControls: () -> Unit = {},
     onSeek: (Long) -> Unit = {},
+    focusAnchorFraction: Float = 0.5f,
 ) {
     val clockMs = clockPosition ?: rememberLyricClock(trackKey, playhead, settings.offsetMs)
     val listState = rememberLazyListState()
@@ -145,30 +150,43 @@ fun PlayerLyrics(
         }
     }
 
-    LaunchedEffect(lines, focusIndex) {
+    LaunchedEffect(lines, focusIndex, focusAnchorFraction) {
         if (focusIndex !in lines.indices) return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusIndex }
-        if (visible == null) {
+        val centered = if (visible == null) {
             listState.animateScrollToItem(focusIndex)
+            snapshotFlow {
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focusIndex }
+            }.first { it != null }
         } else {
-            val center = listState.layoutInfo.viewportSize.height / 2
-            val delta = visible.offset + visible.size / 2 - center
-            if (abs(delta) > 1) {
-                val distance = delta.toFloat()
-                listState.animateScrollBy(distance, tween(LINE_SETTLE_MS, easing = LYRIC_EASING))
-            }
+            visible
+        } ?: return@LaunchedEffect
+        // The requested anchor is the lyric row's top, not its center.
+        val anchorTop = (listState.layoutInfo.viewportSize.height * focusAnchorFraction).toInt()
+        val delta = centered.offset - anchorTop
+        if (abs(delta) > 1) {
+            listState.animateScrollBy(delta.toFloat(), tween(LINE_SETTLE_MS, easing = LYRIC_EASING))
         }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val verticalCenter = maxHeight / 2
+        val focusAnchor = maxHeight * focusAnchorFraction.coerceIn(0f, 1f)
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().revealLyricsControlsOnTap(controlsHidden, onRevealControls),
-            contentPadding = PaddingValues(vertical = verticalCenter),
-            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 22.dp)
+                .onUnclaimedLyricsTap(enabled = true, onTap = onToggleControls),
+            contentPadding = PaddingValues(
+                top = focusAnchor,
+                bottom = (maxHeight - focusAnchor).coerceAtLeast(0.dp),
+            ),
+            verticalArrangement = Arrangement.Top,
         ) {
-            itemsIndexed(lines, key = { index, line -> "${line.timeMs}:$index:${line.text}" }) { index, line ->
+            itemsIndexed(
+                lines,
+                key = { _, line -> "${line.timeMs}:${line.alignment}:${line.text.hashCode()}:${line.words.hashCode()}" },
+            ) { index, line ->
                 val depth = abs(index - focusIndex)
                 val alphas = if (isPhone) PHONE_ALPHA_FALLOFF else WIDE_ALPHA_FALLOFF
                 val falloffAlpha = alphas.getOrElse(depth) { alphas.last() }
@@ -192,7 +210,10 @@ fun PlayerLyrics(
                         alpha = falloffAlpha,
                         blurRadius = blurRadius,
                         growth = growth,
-                        onSeek = { onSeek(line.timeMs) },
+                        onSeek = {
+                            onSeek(line.timeMs)
+                            onToggleControls()
+                        },
                     )
                 }
             }
@@ -221,6 +242,8 @@ private fun LyricPanelRow(
         fontSize = size,
         lineHeight = if (synced) 41.sp else 38.sp,
         fontWeight = FontWeight.ExtraBold,
+        fontFamily = LyricsTypography.familyFor(line.text),
+        fontSynthesis = FontSynthesis.None,
         textAlign = if (line.alignment == LyricAlignment.End) TextAlign.End else TextAlign.Start,
     )
     Column(
@@ -266,28 +289,20 @@ fun CurrentLyricStrip(
     positionState: State<Long>? = null,
     onOpenLyrics: () -> Unit = {},
 ) {
+    val stripHeight = with(LocalDensity.current) { STRIP_LINE_HEIGHT_SP.sp.toDp() }
     val currentPosition = positionState?.value ?: positionMs
     val index = lines.indexOfLast { it.timeMs <= currentPosition }
     val line = lines.getOrNull(index)?.takeUnless { it.isGap }
     if (line == null) {
-        Text(
-            text = "Open lyrics",
-            modifier = modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .clickable(onClick = onOpenLyrics)
-                .padding(top = 6.dp),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = STRIP_ALPHA_UNSYNCED),
-            fontSize = STRIP_LINE_HEIGHT_SP.sp,
-            lineHeight = STRIP_LINE_HEIGHT_SP.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Spacer(modifier.fillMaxWidth().height(stripHeight).clickable(onClick = onOpenLyrics))
         return
     }
     AnimatedContent(
         targetState = line,
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(stripHeight)
+            .clickable(onClick = onOpenLyrics),
         transitionSpec = {
             if (reducedMotion) {
                 androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
@@ -300,16 +315,31 @@ fun CurrentLyricStrip(
     ) { shown ->
         val fadeFraction = ((shown.endMs - shown.timeMs) * 0.28f).coerceIn(160f, 700f)
         val remaining = (shown.endMs - currentPosition).toFloat()
-        val lineAlpha = if (shown.hasKnownEnd) 0.78f * (remaining / fadeFraction).coerceIn(0f, 1f) else 0.78f
-        Text(
-            text = shown.text,
-            modifier = Modifier.fillMaxWidth().alpha(lineAlpha),
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = STRIP_LINE_HEIGHT_SP.sp,
-            lineHeight = STRIP_LINE_HEIGHT_SP.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-        )
+        val lineAlpha = if (shown.hasKnownEnd) 0.72f * (remaining / fadeFraction).coerceIn(0f, 1f) else 0.72f
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = shown.text,
+                modifier = Modifier.weight(1f, fill = false).alpha(lineAlpha),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontFamily = LyricsTypography.familyFor(shown.text),
+                fontSize = STRIP_FONT_SIZE_SP.sp,
+                lineHeight = STRIP_LINE_HEIGHT_SP.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontSynthesis = FontSynthesis.None),
+            )
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                modifier = Modifier.size(14.dp),
+            )
+        }
     }
 }
 
@@ -616,7 +646,7 @@ private fun SubLyricText(text: String, positionMs: Long, line: LyricLine, style:
                     }
                 }
             },
-            style = style.copy(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium),
+            style = style.copy(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold),
             color = style.color.copy(alpha = 0.85f),
             maxLines = 2,
             overflow = TextOverflow.Clip,

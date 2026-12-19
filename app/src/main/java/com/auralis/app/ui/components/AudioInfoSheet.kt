@@ -17,15 +17,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material3.Button
@@ -67,7 +67,7 @@ import com.auralis.app.domain.model.StreamSource
 import com.auralis.app.domain.model.displayName
 import kotlin.math.roundToInt
 import com.auralis.app.playback.AudioEffectsEngine
-import com.auralis.app.ui.glass.GlassSheet
+import com.auralis.app.ui.glass.GlassLiquidSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -604,7 +604,7 @@ fun AudioInfoSheet(
             .onFailure { error = it.localizedMessage ?: "Could not read audio information" }
     }
 
-    GlassSheet(
+    GlassLiquidSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -612,7 +612,8 @@ fun AudioInfoSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
+                .heightIn(max = 600.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -651,22 +652,16 @@ fun AudioInfoSheet(
                 }
                 else -> {
                     val sections = report!!.sections
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(sections) { section -> AudioInfoCard(section) }
-                        item {
-                            Button(
-                                onClick = onOpenAnalysis,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = CircleShape,
-                            ) {
-                                Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text("Open audio quality analysis", modifier = Modifier.padding(start = 8.dp))
-                            }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        sections.forEach { section -> AudioInfoCard(section) }
+                        Button(
+                            onClick = onOpenAnalysis,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CircleShape,
+                        ) {
+                            Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("Open audio quality analysis", modifier = Modifier.padding(start = 8.dp))
                         }
-                        item { Spacer(Modifier.height(16.dp)) }
                     }
                 }
             }

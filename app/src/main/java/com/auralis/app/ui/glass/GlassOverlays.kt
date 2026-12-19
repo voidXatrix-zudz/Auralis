@@ -136,16 +136,20 @@ fun GlassMenu(
         border = if (perf.outlines) BorderStroke(1.dp, GlassTokens.Cream14) else null,
     ) {
         DialogBackdropBlur()
-        // 4dp here + Material's own 12dp item padding = the 16dp row inset.
-        Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
-            content()
+        // A DropdownMenu is its own popup window: it must never sample a recorded layer of the
+        // activity window. (The portal branch above is in-window and samples the caller's backdrop.)
+        CompositionLocalProvider(LocalAppBackdrop provides null) {
+            // 4dp here + Material's own 12dp item padding = the 16dp row inset.
+            Column(Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+                content()
+            }
         }
     }
 }
 
 /**
- * The one bottom-sheet surface. A sheet is a dialog window, so [DialogBackdropBlur] is the only
- * way Live blur can reach it. Normal keeps the stock sheet untouched.
+ * Window-backed fallback bottom-sheet surface for when the in-window glass portal is unavailable.
+ * Normal keeps the stock sheet untouched.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,8 +256,7 @@ private fun GlassSheetHandle(onDismiss: () -> Unit) {
  * Drop-in glass counterpart of Material3's [AlertDialog] (same slots, same behaviour).
  *
  * Normal delegates to [AlertDialog] with the caller's own properties, so its look is untouched.
- * Glass draws the shared window material: scrim, blurred backdrop on API 31+, black tint,
- * cream hairline and the palette text styles.
+ * Glass uses the portal material when available, with a window-backed blurred fallback otherwise.
  */
 @Composable
 fun GlassMaterialAlertDialog(

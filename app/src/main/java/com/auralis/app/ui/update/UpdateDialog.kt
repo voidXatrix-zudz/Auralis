@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.auralis.app.data.update.UpdateUiState
 import com.auralis.app.ui.glass.DialogBackdropBlur
+import com.auralis.app.ui.glass.GlassPortalDialog
+import com.auralis.app.ui.glass.LocalGlassPortal
 import com.auralis.app.ui.glass.glassWindowSurface
 import com.auralis.app.ui.theme.GlassTokens
 import java.util.Locale
@@ -53,9 +57,9 @@ fun UpdateDialog(
     val release = state.available ?: return
     val secondary = if (glass) GlassTokens.Cream65 else MaterialTheme.colorScheme.onSurfaceVariant
     val progress = state.downloadProgress
-
-    Dialog(onDismissRequest = onLater) {
-        if (glass) DialogBackdropBlur()
+    val portal = LocalGlassPortal.current
+    val usePortal = glass && portal != null && portal.hostView === LocalView.current
+    val content: @Composable () -> Unit = {
         val shape = RoundedCornerShape(28.dp)
         Surface(
             shape = shape,
@@ -64,7 +68,7 @@ fun UpdateDialog(
             tonalElevation = if (glass) 0.dp else 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (glass) Modifier.glassWindowSurface(shape) else Modifier),
+                .then(if (glass && !usePortal) Modifier.glassWindowSurface(shape) else Modifier),
         ) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -166,6 +170,22 @@ fun UpdateDialog(
                 }
             }
         }
+    }
+
+    if (usePortal && portal != null) {
+        GlassPortalDialog(
+            portal = portal,
+            onDismissRequest = onLater,
+            dismissOnOutsideTap = true,
+            dismissOnBack = true,
+            content = { content() },
+        )
+        return
+    }
+
+    Dialog(onDismissRequest = onLater) {
+        if (glass) DialogBackdropBlur()
+        content()
     }
 }
 

@@ -13,6 +13,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.auralis.app.ui.glass.GlassLook
+import com.auralis.app.ui.glass.LocalGlassConfig
+import com.auralis.app.ui.glass.LocalGlassDrag
 import com.auralis.ui.nowplaying.glass.backdrop.BackdropEffectScope
 import com.auralis.ui.nowplaying.glass.backdrop.backdrops.LayerBackdrop
 import com.auralis.ui.nowplaying.glass.backdrop.backdrops.layerBackdrop
@@ -62,20 +65,31 @@ fun Modifier.liquidGlass(
     }
 
     val density = LocalDensity.current
-    val blurPx = with(density) { BLUR_RADIUS_DP.dp.toPx() * RESOLUTION_SCALE }
-    val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() * RESOLUTION_SCALE }
-    val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() * RESOLUTION_SCALE }
+    // The same five Settings > Appearance sliders drive this engine as the rest of the app's glass.
+    val look = (LocalGlassDrag.current.value ?: LocalGlassConfig.current).look
+    val frost = look.frostAmount
+    val blurPx = with(density) {
+        (BLUR_RADIUS_DP * look.blurScale * (1f + GlassLook.FROST_EXTRA_BLUR * frost))
+            .coerceAtMost(GlassLook.MAX_BLUR_DP).dp.toPx() * RESOLUTION_SCALE
+    }
+    val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP * look.refractionScale).dp.toPx() * RESOLUTION_SCALE }
+    val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP * look.refractionScale).dp.toPx() * RESOLUTION_SCALE }
     val effects: BackdropEffectScope.() -> Unit = {
         // BackdropEffectScope prepends each subsequent RenderEffect. This declaration order
         // therefore applies lens → blur → saturation, as specified in the report.
-        colorControls(saturation = SATURATION)
+        colorControls(
+            brightness = GlassLook.FROST_BRIGHTNESS * frost,
+            contrast = 1f - GlassLook.FROST_CONTRAST_DROP * frost,
+            saturation = SATURATION * (1f - GlassLook.FROST_DESATURATION * frost),
+        )
         blur(blurPx)
         if (mode == LiquidGlassMode.Refractive) {
             lens(
                 refractionHeight = lensHeightPx,
                 refractionAmount = lensAmountPx,
                 depthEffect = true,
-                chromaticAberration = true,
+                chromaticAberration = look.dispersion > 0f,
+                dispersion = look.dispersion,
             )
         }
     }
@@ -86,7 +100,10 @@ fun Modifier.liquidGlass(
         effects = effects,
         highlight = null,
         shadow = null,
-        onDrawSurface = { drawRect(surfaceTint) },
+        onDrawSurface = {
+            drawRect(surfaceTint)
+            if (frost > 0f) drawRect(Color.White.copy(alpha = GlassLook.FROST_MILK_ALPHA * frost))
+        },
         backdropScale = RESOLUTION_SCALE,
     ).border(EDGE_WIDTH_DP.dp, edgeColor, shape)
 }

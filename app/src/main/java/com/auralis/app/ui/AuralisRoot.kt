@@ -261,6 +261,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     // YouTube source state: remote search results + the song currently being resolved.
     val youtubeSearch by viewModel.youtubeSearch.collectAsStateWithLifecycle()
+    val searchSuggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
     val youtubeResolvingId by viewModel.youtubeResolvingId.collectAsStateWithLifecycle()
     val remoteTracks by viewModel.remoteTracks.collectAsStateWithLifecycle()
     // The paused last-played song shown on launch, before the real player has a track.
@@ -871,6 +872,8 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                                 youtubeEnabled = settings.youtubeIntegration || settings.jioSaavnEnabled,
                                                 recentSearches = searchHistory,
                                                 onSubmitSearch = viewModel::submitSearch,
+                                                suggestions = searchSuggestions,
+                                                onQueryChange = viewModel::updateSearchSuggestions,
                                                 onDeleteRecent = viewModel::deleteSearch,
                                                 onClearRecent = viewModel::clearSearchHistory,
                                                 youtubeSignedIn = youtubeAuth?.signedIn == true && youtubeAuth?.expired != true,
