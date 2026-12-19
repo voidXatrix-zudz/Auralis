@@ -176,7 +176,6 @@ import com.auralis.app.ui.performance.LocalDeviceConditions
 import com.auralis.app.ui.performance.LocalPerformanceProfile
 import com.auralis.app.ui.performance.LocalPerformanceReason
 import com.auralis.app.ui.performance.PerformanceProfile
-import com.auralis.app.ui.components.glassSurface
 import com.auralis.app.logging.AppLog
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -352,7 +351,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
     // Shared dock state + the backdrop window every glass surface blurs (glass only, Android 12+).
     val dockScroll = rememberDockScrollState()
     // the ONE recorded layer the dock / mini-player / Search circle sample. It records an
-    // opaque canvas first, then the wallpaper + every page (). Only Glassmorphic on API 31+
+    // opaque canvas first, then the wallpaper + every page. Only Glassmorphic on API 31+
     // attaches it (`glassLayerEnabled`); Normal records nothing and pays nothing.
     val appBackdrop = rememberLayerBackdrop(onDraw = OpaqueLayerOnDraw)
     val glassLayerEnabled = settings.themeStyle == ThemeStyle.GLASSMORPHIC && glassConfig.isGlassCapable
@@ -1287,8 +1286,7 @@ private fun GlassSettingsProvider(
     val dockGlass = remember(settings, glass, profile, performanceReason) {
         resolveDockGlass(settings, glass, profile, performanceReason)
     }
-    // The ONE blur decision for every glass surface (blur is a fixed constant, so the
-    // removed "Blur strength" slider no longer participates).
+    // The one blur on/off decision for every glass surface.
     val blurAllowed = GlassBlurPolicy.allowed(settings)
     CompositionLocalProvider(
         LocalGlassConfig provides config,

@@ -39,20 +39,17 @@ import com.auralis.app.ui.theme.GlassTokens
 fun Modifier.glassSurface(
     kind: GlassKind,
     shape: Shape,
-    @Suppress("UNUSED_PARAMETER") refraction: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = GlassTokens.RadiusXl,
-    @Suppress("UNUSED_PARAMETER") blur: Boolean = true,
 ): Modifier {
     val role = if (kind == GlassKind.Dock) GlassRole.Dock else GlassRole.Panel
     return this.auralisGlass(shape, role)
 }
 
 /**
- * the ONE dock material, used by the dock tab pill, the dock circles, the mini-player
+ * The one dock material, used by the dock tab pill, the dock circles, the mini-player
  * pill and the Appearance preview, so all four stay identical.
  *
  * - SOLID (Normal theme): opaque palette surface with the dock's soft shadow. No blur, no rim.
- * - GLASS: the single [auralisGlass] Dock surface (fixed blur + tint + rim from [GlassTokens]).
+ * - GLASS: the single [auralisGlass] Dock surface (blur, tint and rim from [GlassTokens] and the look settings).
  *   A nested control (`blurBackdrop = false`, e.g. the mini-player play/next buttons) must NOT
  *   sample the backdrop a second time; it draws only a faint cream bubble that reads as raised.
  */

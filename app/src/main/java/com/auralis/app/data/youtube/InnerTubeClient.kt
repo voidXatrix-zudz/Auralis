@@ -4,6 +4,7 @@ import com.auralis.app.logging.AppLog
 import com.auralis.app.logging.ThumbnailTally
 import com.auralis.app.logging.YouTubeSessionLog
 import com.auralis.app.logging.requestSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -244,6 +245,8 @@ class InnerTubeClient(
         withContext(Dispatchers.IO) {
             try {
                 YouTubeLoadResult.Success(searchHistory())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "Search history read failed: ${error.message}")
                 YouTubeLoadResult.Failure(error.message ?: "search history failed", codeOf(error))
@@ -376,6 +379,8 @@ class InnerTubeClient(
                     "Account menu: header=${header != null}, name=${name != null}, avatar=${avatar != null}",
                 )
                 YouTubeLoadResult.Success(name.orEmpty() to avatar.orEmpty())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "Account menu failed: ${error.message}")
                 YouTubeLoadResult.Failure(reasonFor(error), codeOf(error))
@@ -407,6 +412,8 @@ class InnerTubeClient(
                     "${System.currentTimeMillis() - startedAt} ms",
             )
             YouTubeLoadResult.Success(out.values.toList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             AppLog.w(TAG, "Liked songs (first page) failed: ${error.message}")
             YouTubeSessionLog.record(
@@ -430,6 +437,8 @@ class InnerTubeClient(
                     "liked_songs HTTP 200 signed=${signedLabel()} songs=${songs.size} ${elapsed} ms",
                 )
                 YouTubeLoadResult.Success(songs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 val elapsed = System.currentTimeMillis() - startedAt
                 val reason = reasonFor(error)
@@ -526,6 +535,8 @@ class InnerTubeClient(
                     "pages=$pages ${System.currentTimeMillis() - startedAt} ms",
             )
             YouTubeLoadResult.Success(out.values.toList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             AppLog.w(TAG, "Library playlists failed from $browseId: ${error.message}")
             YouTubeSessionLog.record(
@@ -575,6 +586,8 @@ class InnerTubeClient(
         YouTubeEndpointCheck(label, ok = true, code = 200, parsed = block())
     } catch (error: YouTubeRequestException) {
         YouTubeEndpointCheck(label, ok = false, code = error.code, parsed = 0)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: Exception) {
         AppLog.w(TAG, "Connection test '$label' failed: ${error.message}")
         YouTubeEndpointCheck(label, ok = false, code = 0, parsed = 0)
@@ -642,6 +655,8 @@ class InnerTubeClient(
                 "home HTTP 200 signed=${signedLabel()} shelves=${shelves.size} pages=$pages ${elapsed} ms",
             )
             YouTubeLoadResult.Success(shelves)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             val elapsed = System.currentTimeMillis() - startedAt
             val reason = reasonFor(error)
@@ -674,6 +689,8 @@ class InnerTubeClient(
     suspend fun historySongsResult(): YouTubeLoadResult<List<YtSong>> = withContext(Dispatchers.IO) {
         try {
             YouTubeLoadResult.Success(pagedSongs(BROWSE_HISTORY))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             YouTubeLoadResult.Failure(error.message ?: "history failed", codeOf(error))
         }
@@ -704,6 +721,8 @@ class InnerTubeClient(
                         "${System.currentTimeMillis() - startedAt} ms",
                 )
                 YouTubeLoadResult.Success(songs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "Playlist load failed: ${error.message}")
                 YouTubeSessionLog.record(
@@ -873,6 +892,8 @@ class InnerTubeClient(
                 if (!isAccepted(code)) return@withContext PlaybackReportResult.Refused(code)
             }
             PlaybackReportResult.Ok(PlaybackTracking(cpn = cpn, playbackUrl = playbackUrl, watchtimeUrl = watchtimeUrl))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             refused(error, "open")
         }
@@ -892,6 +913,8 @@ class InnerTubeClient(
         try {
             val code = getStats(trackingUrl(url, tracking.cpn, cmtSeconds = seconds, final = final))
             if (isAccepted(code)) PlaybackReportResult.Ok() else PlaybackReportResult.Refused(code)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             refused(error, if (final) "final" else "watchtime")
         }

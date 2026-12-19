@@ -72,7 +72,7 @@ android {
 
     buildTypes {
         release {
-            // Minification is enabled in Stage 7 once Room/Media3 keep rules are verified on device.
+            // Minification stays off until the Room/Media3/NewPipe keep rules are verified on a device.
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // The debug key keeps this release installable over debug builds when explicitly requested.

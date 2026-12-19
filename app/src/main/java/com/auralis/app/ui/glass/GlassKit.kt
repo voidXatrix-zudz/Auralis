@@ -480,7 +480,7 @@ fun GlassSearchField(
      */
     liquid: Boolean = false,
 ) {
-    // Fill and hairline follow Glass clarity; no nested Haze effect inside text fields.
+    // Fill and hairline follow Glass clarity; no nested backdrop effect inside text fields.
     val settings = LocalGlassSettings.current
     val fill = maxOf(GlassMapping.surfaceFillAlpha(settings.glassClarity), GlassMapping.NESTED_MIN_FILL)
     val hairline = GlassMapping.borderAlpha(settings.glassClarity)

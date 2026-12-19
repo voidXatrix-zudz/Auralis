@@ -10,13 +10,13 @@ import androidx.compose.ui.graphics.Color
 import com.auralis.app.ui.theme.GlassTokens
 
 /**
- * BRIDGE (Steps 2-3): the old 0..1 view of [GlassConfig] consumed by the Haze pipeline that Steps
- * 4-6 replace. It is derived from the one source of truth and owns no independent value.
+ * The 0..1 view of [GlassConfig] read by the dock and overlay-window glass. It is derived from the
+ * one source of truth and owns no independent value.
  *
  *  - [dockOpacity] only feeds [GlassKind.Dock] (mini player, nav pill, search circle).
  *  - [glassClarity] only feeds [GlassKind.Surface] (cards, rows, chips, dialogs, Now Playing).
  *
- * Blur is a fixed [GlassTokens] constant now, so it is not part of this model.
+ * Blur strength lives in [GlassLook], not in this model.
  */
 @Immutable
 data class GlassSettings(
@@ -32,7 +32,7 @@ data class GlassSettings(
     }
 }
 
-/** BRIDGE: derived at the root from [LocalGlassConfig]. No component may write it. */
+/** Derived at the root from [LocalGlassConfig]. No component may write it. */
 val LocalGlassSettings = compositionLocalOf { GlassSettings() }
 
 /**
@@ -52,15 +52,15 @@ val LocalGlassDrag = staticCompositionLocalOf { GlassDragState() }
 enum class GlassKind { Dock, Surface }
 
 /**
- * BRIDGE mapping for surfaces and separate-window overlays (). The live in-composition glass
- * now flows through the one `auralisGlass` modifier and [GlassConfigMappings]; this object remains
- * the single home for the fixed dock/window scrim maths the overlay windows still read.
+ * Mapping for surfaces and separate-window overlays. The live in-composition glass flows through
+ * the one `auralisGlass` modifier and [GlassConfigMappings]; this object is the single home for the
+ * fixed dock/window scrim maths the overlay windows still read.
  *
  * Direction, per the controls' intent:
  *  - higher dock opacity   -> denser dock fill (0 = clear, 1 = opaque solid);
  *  - higher glass clarity  -> lower surface fill alpha (0.40 -> 0.04).
  *
- * Blur is a fixed [GlassTokens] constant, so this object no longer maps a blur strength.
+ * Blur strength is handled by [GlassLook.blurScale], not here.
  */
 object GlassMapping {
     // Defaults shown by the Reset action (and used for fresh installs). They mirror GlassConfig.

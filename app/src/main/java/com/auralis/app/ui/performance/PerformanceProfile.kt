@@ -27,7 +27,7 @@ data class PerformanceProfile(
     val blurEnabled: Boolean,
     /** Multiplier on the user's chosen dock blur radius: 1.0 / 0.6 / 0.0. */
     val blurScale: Float,
-    /** Haze backdrop downsampling: 1.0 = full resolution, 0.5 = half. */
+    /** Backdrop downsampling: 1.0 = full resolution, 0.5 = half. */
     val blurDownsample: Float,
     /** AGSL lens/refraction pass on large glass surfaces (API 33+). */
     val refractionEnabled: Boolean,

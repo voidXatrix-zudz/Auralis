@@ -45,7 +45,8 @@ val LocalDockGlassStyle = compositionLocalOf { DockGlassStyle() }
  *
  * Endpoints:
  *  - Dock transparency 0% -> fully transparent fill (blur + rim only), 100% -> opaque solid.
- *  - Blur is a fixed [GlassTokens] constant per tier (10 dp High/Medium, 16 dp Low).
+ *  - The tier sets the base blur radius (10 dp High/Medium, 16 dp Low); the Blur setting scales it
+ *    where the glass is drawn ([GlassLook.blurScale]), so [DockGlassStyle.blurDp] is the tier radius only.
  *  - Glass clarity is intentionally NOT read here; it belongs to non-dock surfaces only.
  */
 fun resolveDockGlass(
@@ -58,13 +59,13 @@ fun resolveDockGlass(
     val opacity = glass.dockOpacity.coerceIn(0f, 1f)
 
     val fillAlpha = GlassMapping.dockFill(opacity).alpha
-    // Blur is a fixed constant now (): the tier only chooses the radius, never on/off.
+    // The tier only chooses the base radius, never on/off.
     val effectiveBlur = GlassTokens.blurDpFor(profile.tier)
     val blurAllowed = GlassBlurPolicy.allowed(settings, sdkInt)
     val blurEnabled = blurAllowed && effectiveBlur > 0.5f
 
-    // The reason must state the TRUE cause. Battery Saver / thermal / Low mode no longer limit
-    // blur, so they are deliberately absent; there is no blur-strength slider any more either.
+    // The reason must name the real cause. Battery Saver, thermal state and Low mode do not limit
+    // blur, so they never appear here.
     val reason = when {
         sdkInt < 31 -> "Backdrop blur needs Android 12 or newer"
         settings.reduceBlurAndEffects -> "Blur is off: Reduce blur and effects is on"

@@ -40,9 +40,9 @@ enum class GlassRole { Dock, Panel }
  *  - no surface may read DataStore, a preference int, or hardcode a blur/alpha/outline number;
  *  - [config] is part of the [remember] keys (with the tier inside it), so a settings change
  *    rebuilds the modifier and the surface repaints in the SAME frame ;
- *  - blur is a fixed [GlassTokens] constant chosen by the resolved tier, never a user slider.
+ *  - the base blur radius comes from the resolved tier; the Blur setting scales it ([GlassLook.blurScale]).
  *
- * Capability fallbacks ():
+ * Capability fallbacks:
  *  - no backdrop (Normal theme, API < 31) -> a plain translucent tint + optional hairline;
  *  - [lens] = false (thin bars such as slider tracks) -> blur + rim, never the lens;
  *  - API 31-32 -> blur + rim, no lens; API 33+ & tier != Low -> blur + colour + lens + rim;
@@ -100,7 +100,7 @@ private fun buildAuralisGlass(
     }
     val outline = GlassMappings.outlineAlpha(config.outlinesEnabled) > 0f
 
-    // --- Fallback (): no backdrop / API < 31. A solid translucent tint + optional hairline;
+    // --- Fallback: no backdrop / API < 31. A solid translucent tint + optional hairline;
     //     never transparent, never sharp content behind. ---
     if (backdrop == null || !config.isGlassCapable) {
         return Modifier

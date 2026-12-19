@@ -42,7 +42,7 @@ data class AppSettings(
     val themeStyle: ThemeStyle = ThemeStyle.GLASSMORPHIC,
     /** Glassmorphism "Dock transparency": 0 = fully see-through, 100 = opaque. Default 10 (was 18). */
     val dockGlassOpacity: Int = 10,
-    /** Glassmorphism "Glass clarity": 0 = frosted/opaque, 100 = clear. Default 60 (). */
+    /** Glassmorphism "Glass clarity": 0 = frosted/opaque, 100 = clear. Default 60. */
     val glassClarity: Int = 60,
     /** Draw the 1dp specular hairline on glass surfaces. */
     val glassOutlines: Boolean = true,

@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.auralis.app.AppContainer
 import com.auralis.app.logging.AppLog
+import kotlinx.coroutines.CancellationException
 
 /** Process-wide container handle so the live-sync worker can reach the app graph on its own. */
 object LiveSyncGraph {
@@ -23,6 +24,8 @@ class LiveSyncWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         return try {
             container.liveSync.runBackgroundSync()
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             AppLog.w("LiveSync", "Background sync failed", error)
             // A transient failure should not turn into a WorkManager retry storm; the periodic

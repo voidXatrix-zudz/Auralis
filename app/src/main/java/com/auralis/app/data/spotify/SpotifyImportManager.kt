@@ -26,6 +26,7 @@ import com.auralis.app.domain.model.Track
 import com.auralis.app.logging.AppLog
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -174,6 +175,8 @@ class SpotifyImportWorker(appContext: Context, params: WorkerParameters) : Corou
             dao.updateProgress(importId, STATE_DONE, rows.size, matched.get(), review.get(), failed.get())
             runCatching { notifyDone(fileName, matched.get(), review.get(), failed.get()) }
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             AppLog.e("Spotify", "Import failed for $fileName", error)
             runCatching { dao.updateProgress(importId, STATE_DONE, 0, 0, 0, 0) }

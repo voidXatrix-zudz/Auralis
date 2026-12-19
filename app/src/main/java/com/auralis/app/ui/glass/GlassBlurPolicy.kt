@@ -16,8 +16,8 @@ import com.auralis.app.domain.model.AppSettings
  *  - the platform cannot blur-plus-sample a recorded layer (API < 31), or
  *  - the user explicitly turned on "Reduce blur and effects".
  *
- * The old "Blur strength" slider is gone (): blur is a fixed constant, so it is no longer
- * part of this decision.
+ * The Blur setting scales the radius where the glass is drawn, so strength is not part of this
+ * on/off decision.
  *
  * Every glass surface reads the pre-computed [LocalGlassBlurAllowed] instead of threading the raw
  * settings, so the dock, the mini-player, the cards and the Appearance preview can never disagree.

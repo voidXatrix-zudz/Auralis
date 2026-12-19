@@ -19,6 +19,7 @@ import com.auralis.app.data.db.toDomain
 import com.auralis.app.data.download.DownloadGraph
 import com.auralis.app.domain.model.Track
 import com.auralis.app.logging.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -86,6 +87,8 @@ class AutoTagWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
         }
         notifyDone(changed)
         Result.success()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: Throwable) {
         AppLog.e("Metadata", "Auto-fix tags failed", error)
         Result.failure()

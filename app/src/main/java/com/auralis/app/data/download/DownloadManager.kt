@@ -23,6 +23,7 @@ import com.auralis.app.data.youtube.YOUTUBE_TRACK_PREFIX
 import com.auralis.app.domain.model.Track
 import com.auralis.app.logging.AppLog
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -199,11 +200,15 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             )
             runCatching { notifyDone(title, videoId) }
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             AppLog.e("Downloads", "Download failed for $videoId", error)
             if (runAttemptCount + 1 < DownloadManager.MAX_ATTEMPTS) Result.retry() else Result.failure()
         }
     }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: Throwable) {
         // Never let setup (DB, WorkManager, semaphore) crash the worker process.
         AppLog.e("Downloads", "Download worker failed", error)

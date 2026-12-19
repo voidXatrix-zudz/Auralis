@@ -89,7 +89,7 @@ fun GlassOverlayScrim(modifier: Modifier = Modifier) {
  *
  * Material3's [DropdownMenu] still owns anchoring, outside-tap dismissal and back handling; this
  * wrapper only swaps the surface for the glass material and turns on window-level blur-behind
- * (a menu is its own window, so it cannot sample the in-composition Haze layer). Normal keeps the
+ * (a menu is its own window, so it cannot sample the in-composition backdrop layer). Normal keeps the
  * stock menu untouched.
  */
 @OptIn(ExperimentalMaterial3Api::class)

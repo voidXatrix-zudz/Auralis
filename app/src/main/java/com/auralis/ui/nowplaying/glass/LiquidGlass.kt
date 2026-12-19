@@ -43,7 +43,7 @@ fun rememberLiquidBackdrop(): LayerBackdrop = rememberLayerBackdrop()
 fun Modifier.recordLiquidBackdrop(backdrop: LayerBackdrop): Modifier = layerBackdrop(backdrop)
 
 /**
- * Clean-room glass material based on REPORT §5.2, §5.5, and §5.6. This function does not use the
+ * Clean-room glass material. This function does not use the
  * GPL-3.0 BitChord modifier. The copied Apache-2.0 backdrop engine provides the rendering API.
  */
 @Composable
