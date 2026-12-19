@@ -20,6 +20,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
@@ -91,6 +92,9 @@ private const val ACTION_LIKE = "com.auralis.app.action.LIKE"
 
 /** Notification shuffle button: the service owns the flag and re-anchors the order itself. */
 private const val ACTION_SHUFFLE = "com.auralis.app.action.SHUFFLE"
+
+/** System media controls package allowed to browse the library. */
+private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
 
 /**
  * Whether the currently playing media id is a favourite. Local library songs live in `favorites`,
@@ -551,8 +555,12 @@ class PlaybackService : MediaLibraryService() {
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(browseItem(ROOT, "AURALIS"), params))
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            if (!canBrowseLibrary(session, browser)) {
+                return Futures.immediateFuture(LibraryResult.ofError<MediaItem>(SessionError.ERROR_PERMISSION_DENIED))
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(browseItem(ROOT, "AURALIS"), params))
+        }
 
         override fun onGetChildren(
             session: MediaLibrarySession,
@@ -561,20 +569,29 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
-            Futures.submit(
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (!canBrowseLibrary(session, browser)) {
+                return Futures.immediateFuture(
+                    LibraryResult.ofError<ImmutableList<MediaItem>>(SessionError.ERROR_PERMISSION_DENIED),
+                )
+            }
+            return Futures.submit(
                 Callable<LibraryResult<ImmutableList<MediaItem>>> {
                     runBlocking { LibraryResult.ofItemList(children(parentId, page, pageSize), params) }
                 },
                 Dispatchers.IO.asExecutor(),
             )
+        }
 
         override fun onGetItem(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             mediaId: String,
-        ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.submit(
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            if (!canBrowseLibrary(session, browser)) {
+                return Futures.immediateFuture(LibraryResult.ofError<MediaItem>(SessionError.ERROR_PERMISSION_DENIED))
+            }
+            return Futures.submit(
                 Callable<LibraryResult<MediaItem>> {
                     runBlocking {
                         val item = itemFor(mediaId)
@@ -584,6 +601,7 @@ class PlaybackService : MediaLibraryService() {
                 },
                 Dispatchers.IO.asExecutor(),
             )
+        }
 
         override fun onSearch(
             session: MediaLibrarySession,
@@ -600,8 +618,13 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
-            Futures.submit(
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (!canBrowseLibrary(session, browser)) {
+                return Futures.immediateFuture(
+                    LibraryResult.ofError<ImmutableList<MediaItem>>(SessionError.ERROR_PERMISSION_DENIED),
+                )
+            }
+            return Futures.submit(
                 Callable<LibraryResult<ImmutableList<MediaItem>>> {
                     runBlocking {
                         val search = query.trim()
@@ -616,6 +639,7 @@ class PlaybackService : MediaLibraryService() {
                 },
                 Dispatchers.IO.asExecutor(),
             )
+        }
 
         override fun onConnect(
             session: MediaSession,
@@ -661,6 +685,16 @@ class PlaybackService : MediaLibraryService() {
             return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
         }
     }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private fun canBrowseLibrary(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+    ): Boolean = controller.packageName == packageName ||
+        controller.packageName == SYSTEM_UI_PACKAGE ||
+        session.isMediaNotificationController(controller) ||
+        session.isAutoCompanionController(controller) ||
+        session.isAutomotiveController(controller)
 
     private suspend fun children(parentId: String, page: Int, pageSize: Int): List<MediaItem> {
         val safeSize = pageSize.coerceIn(1, 500)
