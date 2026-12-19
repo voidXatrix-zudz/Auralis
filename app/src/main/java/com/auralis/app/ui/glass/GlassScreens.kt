@@ -287,7 +287,7 @@ fun GlassLibraryScreen(
             section != null -> Column(Modifier.fillMaxSize().padding(top = chromeHeight)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlassIconAction(Icons.Rounded.ArrowBack, "Back to library", { section = null })
-                    Text(glassSectionTitle(section!!), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(glassSectionTitle(requireNotNull(section) { "No active library section" }), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     if (section == GlassLibrarySection.LIKED) {
                         Spacer(Modifier.size(8.dp))
                         LiveDot(liveSyncState, liveSyncPulse)

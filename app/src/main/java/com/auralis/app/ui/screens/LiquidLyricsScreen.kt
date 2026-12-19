@@ -559,10 +559,11 @@ internal fun LyricsPasteDialog(track: Track, onDismiss: () -> Unit, onSave: (Str
                             .background(colors.surface.copy(alpha = 0.5f))
                             .padding(10.dp),
                     ) {
-                        if (parsed?.synced.isNullOrEmpty() && parsed?.plain.isNullOrBlank()) {
+                        val previewSynced = parsed?.synced
+                        if (previewSynced.isNullOrEmpty() && parsed?.plain.isNullOrBlank()) {
                             Text("Nothing to preview yet.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        } else if (!parsed?.synced.isNullOrEmpty()) {
-                            val syncedLines = parsed!!.synced!!
+                        } else if (!previewSynced.isNullOrEmpty()) {
+                            val syncedLines = previewSynced.orEmpty()
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 itemsIndexed(syncedLines) { _, line ->
                                     Row {

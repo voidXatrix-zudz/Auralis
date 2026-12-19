@@ -108,6 +108,7 @@ fun ClassicLyricsView(
 
     CompositionLocalProvider(LocalLyricsFontFamily provides activeFontFamily) {
         val synced = lyrics?.synced
+        val plainLyrics = lyrics?.plain
         when {
             loading && synced.isNullOrEmpty() && lyrics?.plain.isNullOrBlank() -> {
                 Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -360,7 +361,7 @@ fun ClassicLyricsView(
                     }
                 }
             }
-            !lyrics?.plain.isNullOrBlank() -> {
+            !plainLyrics.isNullOrBlank() -> {
                 val baseColor = Color(lyricsSettings.baseColor.colorArgb)
                 Column(
                     modifier = modifier
@@ -369,7 +370,7 @@ fun ClassicLyricsView(
                         .padding(horizontal = 24.dp, vertical = 20.dp),
                 ) {
                     Text(
-                        text = LyricsPresentation.presentPlain(lyrics!!.plain!!, displayMode),
+                        text = LyricsPresentation.presentPlain(plainLyrics, displayMode),
                         fontFamily = activeFontFamily,
                         fontSize = (lyricSizeSp * lyricsSettings.fontSizeScale * 0.78f).coerceIn(14f, 44f).sp,
                         fontWeight = if (lyricsSettings.isBold) FontWeight.Bold else FontWeight.Medium,

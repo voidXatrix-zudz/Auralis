@@ -417,8 +417,9 @@ fun LibraryScreen(
             filter == null && section == null && libraryEmpty && libraryReady ->
                 EmptyLibraryHero(onAddMusic, onScan, Modifier.weight(1f), scanning, onOpenSettings, sources.isEmpty())
             section != null -> {
-                SectionHeader(section!!, onBack = { section = null }, liveState = liveSyncState, livePulse = liveSyncPulse)
-                when (section) {
+                val activeSection = requireNotNull(section) { "Library section is selected" }
+                SectionHeader(activeSection, onBack = { section = null }, liveState = liveSyncState, livePulse = liveSyncPulse)
+                when (activeSection) {
                     LibrarySection.LIKED -> TrackRows(likedMerged, favorites, currentId, onPlayLiked, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext, resolvingId = youtubeResolvingId)
                     LibrarySection.LOCAL -> TrackRows(localSongs, favorites, currentId, onPlayLocal, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext)
                     LibrarySection.DOWNLOADED -> TrackRows(downloads, favorites, currentId, onPlayDownloaded, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext)

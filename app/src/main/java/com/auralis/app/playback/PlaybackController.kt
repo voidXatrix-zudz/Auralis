@@ -298,9 +298,10 @@ class PlaybackController(private val context: Context) {
             val currentQueue = pending?.tracks.orEmpty()
             val existing = (currentQueue.map { it.id } + pendingAdds.keys).toSet()
             if (track.id in existing) return
-            if (pending != null) {
-                val insertAt = (pending!!.index + 1).coerceIn(0, currentQueue.size)
-                pending = pending!!.copy(tracks = currentQueue.toMutableList().apply { add(insertAt, track) })
+            val queued = pending
+            if (queued != null) {
+                val insertAt = (queued.index + 1).coerceIn(0, currentQueue.size)
+                pending = queued.copy(tracks = currentQueue.toMutableList().apply { add(insertAt, track) })
             } else {
                 pending = PendingQueue(
                     tracks = (listOf(track) + pendingAdds.values).distinctBy { it.id },

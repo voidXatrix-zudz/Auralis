@@ -726,7 +726,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                                         Destination.SettingsSources,
                                         Destination.SettingsAbout,
                                         -> SettingsSubScreen(
-                                            destination = state.top!!,
+                                            destination = requireNotNull(state.top) { "Settings sub-screen requires a destination" },
                                             settings = settings,
                                             sources = sources,
                                             actions = settingsActions,

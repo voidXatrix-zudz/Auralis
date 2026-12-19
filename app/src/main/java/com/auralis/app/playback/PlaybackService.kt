@@ -440,8 +440,9 @@ class PlaybackService : MediaLibraryService() {
         val sessionActivity = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
             PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
-        transportPlayer = TransportPlayer(ownedPlayer)
-        val builder = MediaLibrarySession.Builder(this, transportPlayer!!, libraryCallback)
+        val transport = TransportPlayer(ownedPlayer)
+        transportPlayer = transport
+        val builder = MediaLibrarySession.Builder(this, transport, libraryCallback)
         if (sessionActivity != null) builder.setSessionActivity(sessionActivity)
         try {
             session = builder.build()
@@ -514,8 +515,9 @@ class PlaybackService : MediaLibraryService() {
     private fun scheduleSleepTimer(durationMs: Long) {
         cancelSleepTimer()
         if (durationMs <= 0L) return
-        sleepTimer = Runnable { player?.pause(); sleepTimer = null }
-        handler.postDelayed(sleepTimer!!, durationMs.coerceAtMost(MAX_SLEEP_TIMER_MS))
+        val timer = Runnable { player?.pause(); sleepTimer = null }
+        sleepTimer = timer
+        handler.postDelayed(timer, durationMs.coerceAtMost(MAX_SLEEP_TIMER_MS))
     }
 
     private fun cancelSleepTimer() {

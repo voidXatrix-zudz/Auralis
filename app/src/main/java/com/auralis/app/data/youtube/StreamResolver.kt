@@ -323,8 +323,7 @@ class StreamResolver(
                 if (ms > SOFT_WINDOW_MS && !winner) " (slow)" else "",
                 if (winner) " ✔" else "",
             )
-            note != null -> note!!
-            else -> "not started"
+            else -> note ?: "not started"
         }
     }
 
@@ -367,20 +366,21 @@ class StreamResolver(
             jobs += launch {
                 // The preferred provider goes first; the others follow a beat later but still launch.
                 if (index > 0) delay(STAGGER_MS * index)
+                val trace = traces.getValue(kind)
                 if (outcome.isCompleted) {
-                    traces[kind]!!.notStarted("other resolver won")
+                    trace.notStarted("other resolver won")
                     return@launch
                 }
                 val t0 = System.currentTimeMillis()
                 try {
                     val stream = attempt(kind, videoId, quality)
-                    traces[kind]!!.done(System.currentTimeMillis() - t0)
+                    trace.done(System.currentTimeMillis() - t0)
                     outcome.complete(stream)
                 } catch (cancel: CancellationException) {
-                    traces[kind]!!.notStarted("other resolver won")
+                    trace.notStarted("other resolver won")
                     throw cancel
                 } catch (error: Throwable) {
-                    traces[kind]!!.failed("failed:${shortReason(error)}")
+                    trace.failed("failed:${shortReason(error)}")
                     lastError.compareAndSet(null, error)
                     // All providers have now failed: surface the error immediately instead of
                     // letting the user stare at a spinner for the rest of the 6 s budget.

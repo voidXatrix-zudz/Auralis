@@ -636,9 +636,11 @@ fun AudioInfoSheet(
                 ) { Text(if (copied) "Copied" else "Copy report") }
             }
             Spacer(Modifier.height(8.dp))
+            val currentError = error
+            val currentReport = report
             when {
-                error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-                report == null -> Row(
+                currentError != null -> Text(currentError, color = MaterialTheme.colorScheme.error)
+                currentReport == null -> Row(
                     Modifier.fillMaxWidth().padding(vertical = 24.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
@@ -651,7 +653,7 @@ fun AudioInfoSheet(
                     )
                 }
                 else -> {
-                    val sections = report!!.sections
+                    val sections = currentReport.sections
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         sections.forEach { section -> AudioInfoCard(section) }
                         Button(

@@ -3394,7 +3394,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 var updated: Track? = null
                 _remoteTracks.update { known ->
                     val current = known[track.id] ?: track
-                    updated = current.copy(
+                    val next = current.copy(
                         title = metadata.title.ifBlank { current.title },
                         displayName = metadata.title.ifBlank { current.displayName },
                         artist = metadata.artist.ifBlank { current.artist },
@@ -3403,7 +3403,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                         year = metadata.year ?: current.year,
                         artistBrowseId = current.artistBrowseId,
                     )
-                    known + (track.id to updated!!)
+                    updated = next
+                    known + (track.id to next)
                 }
                 updated?.let { value ->
                     container.playback.updateMetadata(
