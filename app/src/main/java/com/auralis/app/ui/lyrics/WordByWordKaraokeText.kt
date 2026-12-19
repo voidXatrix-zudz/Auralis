@@ -418,34 +418,6 @@ private fun ActiveKaraokeCluster(
     }
 }
 
-class LyricVsyncClock {
-    private var anchorMs: Long = 0L
-    private var anchorNanos: Long = 0L
-    private var speed: Float = 1.0f
-    private var isPlaying: Boolean = false
-
-    fun sync(positionMs: Long, playbackSpeed: Float, playing: Boolean) {
-        val now = System.nanoTime()
-        val expected = if (isPlaying && anchorNanos != 0L) {
-            anchorMs + ((now - anchorNanos) / 1_000_000.0 * speed).toLong()
-        } else {
-            anchorMs
-        }
-        if (kotlin.math.abs(positionMs - expected) > 350L || !playing) {
-            anchorMs = positionMs
-            anchorNanos = now
-        }
-        speed = playbackSpeed
-        isPlaying = playing
-    }
-
-    fun currentSmoothMs(): Long {
-        if (!isPlaying || anchorNanos == 0L) return anchorMs
-        val elapsed = ((System.nanoTime() - anchorNanos) / 1_000_000.0 * speed).toLong()
-        return anchorMs + elapsed.coerceAtLeast(0L)
-    }
-}
-
 /**
  * Ported Node Player karaoke line item with ExtraBold typography, active-line
  * word-by-word spring lift/bounce + syllable clip sweep fill.

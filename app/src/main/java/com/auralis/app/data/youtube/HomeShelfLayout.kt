@@ -72,14 +72,6 @@ fun cardRowStyle(card: YtCard): HomeRowStyle = when {
     else -> HomeRowStyle.SQUARE_TILES
 }
 
-/** True when [card] belongs in a row rendered with [style]. */
-fun cardMatchesStyle(card: YtCard, style: HomeRowStyle): Boolean = when (style) {
-    HomeRowStyle.AUTO -> true
-    HomeRowStyle.TRACKS -> cardRowStyle(card) == HomeRowStyle.TRACKS
-    HomeRowStyle.LARGE_CARDS -> cardRowStyle(card) == HomeRowStyle.SQUARE_TILES
-    else -> cardRowStyle(card) == style
-}
-
 /**
  * Splits one shelf into typed rows:
  *

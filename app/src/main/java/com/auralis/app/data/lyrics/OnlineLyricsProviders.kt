@@ -381,9 +381,6 @@ internal fun JsonObject.double(key: String): Double? =
 internal fun parseJsonObject(body: String?): JsonObject? =
     body?.let { runCatching { providerJson.parseToJsonElement(it) }.getOrNull() } as? JsonObject
 
-internal fun parseJsonArray(body: String?): JsonArray? =
-    body?.let { runCatching { providerJson.parseToJsonElement(it) }.getOrNull() } as? JsonArray
-
 /**
  * Songs from a KuGou search body that match the requested title/artist (duration within 5 s),
  * closest duration first. Empty, malformed and non-matching bodies yield an empty list.

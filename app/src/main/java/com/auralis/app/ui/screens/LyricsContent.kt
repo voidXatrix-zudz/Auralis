@@ -1,20 +1,12 @@
 package com.auralis.app.ui.screens
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -754,35 +746,6 @@ private fun Path.addKaraokeRect(left: Float, top: Float, right: Float, bottom: F
     lineTo(right, bottom)
     lineTo(left, bottom)
     close()
-}
-
-@Composable
-private fun InstrumentalGap(visible: Boolean, accent: Color, animated: Boolean) {
-    AnimatedVisibility(visible = visible, enter = fadeIn(tween(300)), exit = fadeOut(tween(240))) {
-        val pulse = if (animated) {
-            val transition = rememberInfiniteTransition(label = "gapPulse")
-            transition.animateFloat(
-                initialValue = 0.30f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(tween(820, easing = LinearEasing), RepeatMode.Reverse),
-                label = "gapPulseAlpha",
-            ).value
-        } else {
-            0.75f
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val factors = remember { listOf(1f, 0.75f, 0.55f) }
-            factors.forEach { factor ->
-                Canvas(Modifier.size(6.dp)) {
-                    drawCircle(accent.copy(alpha = pulse * factor))
-                }
-            }
-        }
-    }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

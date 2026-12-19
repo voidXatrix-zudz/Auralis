@@ -1255,12 +1255,6 @@ private fun Modifier.shadowSoft(): Modifier = this.then(
     ),
 )
 
-private fun clarityName(value: Int): String = when {
-    value <= 22 -> "Tinted · smoked glass"
-    value <= 58 -> "Frosted · balanced"
-    else -> "Crystal · almost clear"
-}
-
 private fun updateSubtitle(checking: Boolean, status: String?, version: String?): String = when {
     checking -> "Checking..."
     version != null -> "Version $version is available"

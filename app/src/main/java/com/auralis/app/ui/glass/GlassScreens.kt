@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.ViewList
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,7 +54,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,7 +62,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralis.app.data.db.PlaylistEntity
@@ -73,8 +70,6 @@ import com.auralis.app.data.db.PlaylistYtEntryEntity
 import com.auralis.app.data.youtube.YtPlaylist
 import com.auralis.app.domain.model.MusicSource
 import com.auralis.app.domain.model.Track
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
 import com.auralis.app.ui.components.LiveDot
 import com.auralis.app.ui.components.LocalDockBottomInset
 import com.auralis.app.ui.home.LocalHomeFeed
@@ -129,217 +124,6 @@ fun GlassHomeScreen(
         modifier = modifier,
     )
 }
-@Composable
-fun GlassSearchScreen(
-    tracks: List<Track>, favorites: Set<String>, currentId: String?,
-    onPlay: (Track) -> Unit, onFavorite: (Track) -> Unit,
-    playlists: List<PlaylistEntity>, onAddToPlaylist: (Long, Track) -> Unit,
-    modifier: Modifier, onQueue: (Track) -> Unit, sources: List<MusicSource>, onPlayNext: (Track) -> Unit,
-    youtubeResults: List<Track> = emptyList(),
-    youtubeLoading: Boolean = false,
-    youtubeError: String? = null,
-    youtubeResolvingId: String? = null,
-    onSearchYouTube: (String) -> Unit = {},
-    onPlayYouTube: (Track) -> Unit = {},
-    youtubeEnabled: Boolean = false,
-    recentSearches: List<String> = emptyList(),
-    onSubmitSearch: (String) -> Unit = onSearchYouTube,
-    onDeleteRecent: (String) -> Unit = {},
-    onClearRecent: () -> Unit = {},
-    youtubeSignedIn: Boolean = false,
-    onConnectYouTube: () -> Unit = {},
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var youtube by remember { mutableStateOf(false) }
-    // YouTube is the default source every time Search opens, when the integration is on.
-    LaunchedEffect(youtubeEnabled) { youtube = youtubeEnabled }
-    val q = query.trim()
-    val sourceNames = remember(sources) { sources.associate { it.id to it.name } }
-    // Same matching rules as the Normal search screen; recomputed only for a new query/library.
-    val found = remember(tracks, q, sourceNames) {
-        if (q.isBlank()) emptyList() else tracks.filter { track ->
-            track.title.contains(q, ignoreCase = true) ||
-                track.displayName.contains(q, ignoreCase = true) ||
-                track.artist.contains(q, ignoreCase = true) ||
-                track.albumArtist.contains(q, ignoreCase = true) ||
-                track.album.contains(q, ignoreCase = true) ||
-                track.genres.any { it.contains(q, ignoreCase = true) } ||
-                track.relativePath.contains(q, ignoreCase = true) ||
-                sourceNames[track.sourceId]?.contains(q, ignoreCase = true) == true
-        }
-    }
-    // Search debounce/cancellation lives in the ViewModel; forward every keystroke.
-    LaunchedEffect(youtube, q) {
-        if (youtube && q.isNotBlank()) {
-            onSearchYouTube(q)
-        }
-    }
-    Column(modifier.fillMaxSize()) {
-        GlassHeader("Search", Modifier.padding(horizontal = 16.dp))
-        GlassSearchField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = if (youtube) "Search YouTube Music" else "Songs, artists, albums, folders",
-            leading = { Icon(Icons.Rounded.Search, contentDescription = if (youtube) "Search YouTube" else "Search library") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            onSearch = { if (youtube && q.isNotBlank()) onSubmitSearch(q) },
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (youtubeEnabled) {
-                GlassChip("YouTube", youtube, { youtube = true })
-                GlassChip("Local", !youtube, { youtube = false; onSearchYouTube("") })
-            } else {
-                GlassChip("Local", true, {})
-            }
-        }
-        if (youtube && !youtubeSignedIn) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Sign in to sync recent searches with YouTube Music",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onConnectYouTube) { Text("Connect") }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (youtube) {
-            when {
-                q.isBlank() -> if (recentSearches.isNotEmpty()) {
-                    GlassRecentSearches(
-                        recentSearches,
-                        Modifier.weight(1f),
-                        onPick = { picked ->
-                            query = picked
-                            if (youtube) onSubmitSearch(picked)
-                        },
-                        onDelete = onDeleteRecent,
-                        onClear = onClearRecent,
-                    )
-                } else {
-                    GlassEmptyState(
-                        "Search YouTube Music",
-                        "Find songs by title or artist. Results stream over the internet.",
-                        Modifier.weight(1f),
-                    )
-                }
-                youtubeLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                youtubeError != null -> GlassEmptyState("YouTube unavailable", youtubeError, Modifier.weight(1f)) {
-                    TextButton(onClick = { onSearchYouTube(q) }) { Text("Try again") }
-                }
-                youtubeResults.isEmpty() -> GlassEmptyState(
-                    "No results",
-                    "Nothing matches “$q”. Try a different spelling.",
-                    Modifier.weight(1f),
-                )
-                else -> {
-                    Text(
-                        "${youtubeResults.size} results",
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    GlassTrackRows(
-                        youtubeResults, favorites, currentId, onPlayYouTube, onFavorite, playlists, onAddToPlaylist,
-                        Modifier.weight(1f), onQueue, onPlayNext, youtubeResolvingId,
-                    )
-                }
-            }
-        } else {
-            when {
-                q.isBlank() -> if (recentSearches.isNotEmpty()) {
-                    GlassRecentSearches(
-                        recentSearches,
-                        Modifier.weight(1f),
-                        onPick = { picked ->
-                            query = picked
-                            if (youtube) onSubmitSearch(picked)
-                        },
-                        onDelete = onDeleteRecent,
-                        onClear = onClearRecent,
-                    )
-                } else {
-                    GlassEmptyState("Find anything", "Search by title, artist, album, genre or folder.", Modifier.weight(1f))
-                }
-                found.isEmpty() -> GlassEmptyState("No results", "Nothing matches “$q”.", Modifier.weight(1f))
-                else -> {
-                    Text("${found.size} results", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    GlassTrackRows(found, favorites, currentId, onPlay, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GlassRecentSearches(
-    queries: List<String>,
-    modifier: Modifier = Modifier,
-    onPick: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    onClear: () -> Unit,
-) {
-    Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Recent searches",
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            GlassGhostButton("Clear all", onClear)
-        }
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + LocalDockBottomInset.current),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(queries, key = { it.lowercase() }) { item ->
-                GlassPanel(
-                    Modifier.fillMaxWidth(),
-                    RoundedCornerShape(GlassTokens.RadiusMd),
-                    onClick = { onPick(item) },
-                ) {
-                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.History,
-                            null,
-                            tint = GlassTokens.SilverMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            item,
-                            Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        GlassIconAction(
-                            Icons.Rounded.Close,
-                            "Remove “$item” from recent searches",
-                            { onDelete(item) },
-                            tint = GlassTokens.SilverMuted,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun GlassLibraryScreen(
     tracks: List<Track>, favorites: Set<String>, sources: List<MusicSource>, playlists: List<PlaylistEntity>, currentId: String?,

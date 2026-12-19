@@ -1,7 +1,5 @@
 package com.auralis.app.data.youtube
 
-import java.util.Locale
-
 /**
  * Best-effort artist/title extraction for a YouTube `player` response that only carries the uploader
  * channel name. Kept pure and dependency-free so the heuristics can be unit-tested.
@@ -84,8 +82,3 @@ private val LABEL_HINTS = Regex(
         "network|media|musics|sound",
     RegexOption.IGNORE_CASE,
 )
-
-/** Lower-cased, punctuation/space tolerant form used only for the label/artist equality checks. */
-internal fun looseEquals(a: String, b: String): Boolean =
-    a.lowercase(Locale.US).filter { it.isLetterOrDigit() } ==
-        b.lowercase(Locale.US).filter { it.isLetterOrDigit() }
