@@ -903,7 +903,7 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
         onDispose { if (sliderDragging) clearPreview() }
     }
     val previewDock = remember(settings, liveConfig, profile, performanceReason) {
-        resolveDockGlass(settings, liveGlass, profile, performanceReason)
+        resolveDockGlass(settings, liveGlass, profile)
     }
     // The one backdrop the preview's source and every preview surface share. Hoisted out of the
     // preview so the DEBUG diagnostics card can read the very same recorded layer the preview uses.
@@ -1248,7 +1248,7 @@ private fun AppearanceGlassPreview(
                     .padding(start = 12.dp, end = 12.dp, bottom = 14.dp)
                     .fillMaxWidth()
                     .height(50.dp)
-                    .dockGlassMaterial(DockStyle.GLASS, CircleShape, cornerRadius = 25.dp)
+                    .dockGlassMaterial(DockStyle.GLASS, CircleShape)
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1268,7 +1268,6 @@ private fun AppearanceGlassPreview(
                     .dockGlassMaterial(
                         DockStyle.GLASS,
                         CircleShape,
-                        cornerRadius = 17.dp,
                         blurBackdrop = false,
                     ),
                 contentAlignment = Alignment.Center,

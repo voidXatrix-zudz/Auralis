@@ -521,7 +521,6 @@ private fun DockNavPill(
                 style = style,
                 glass = glass,
                 shape = pillShape,
-                cornerRadius = 32.dp,
             )
             .padding(5.dp),
     ) {
@@ -757,7 +756,6 @@ private fun DockEdgeCircle(
             }
             .dockControlCircle(
                 style = style,
-                glass = glass,
                 solidFill = MaterialTheme.colorScheme.surface,
             )
             .then(
@@ -928,7 +926,6 @@ private fun DockPlayButton(
                 .size(if (style == DockStyle.GLASS) DockDimens.MiniButtonSize else 40.dp)
                 .dockControlCircle(
                     style = style,
-                    glass = glass,
                     solidFill = MaterialTheme.colorScheme.primary,
                     blurBackdrop = false,
                 ),
@@ -970,7 +967,6 @@ private fun DockNextButton(
                 .size(if (style == DockStyle.GLASS) DockDimens.MiniButtonSize else 40.dp)
                 .dockControlCircle(
                     style = style,
-                    glass = glass,
                     solidFill = MaterialTheme.colorScheme.primary,
                     blurBackdrop = false,
                 ),
@@ -996,20 +992,16 @@ private fun Modifier.dockSurface(
     glass: DockGlassStyle,
     shape: Shape,
     solidFill: Color? = null,
-    cornerRadius: Dp = 32.dp,
 ): Modifier = dockGlassMaterial(
     style = style,
     shape = shape,
     solidFill = solidFill,
-    cornerRadius = cornerRadius,
 )
 
 /** Small circular dock control. Dock opacity drives its fill; never Glass clarity. */
 @Composable
-@Suppress("UNUSED_PARAMETER")
 private fun Modifier.dockControlCircle(
     style: DockStyle,
-    glass: DockGlassStyle,
     solidFill: Color,
     /**
      * False for controls nested inside an already-blurred pill (mini-player play/next). Sampling
@@ -1020,7 +1012,6 @@ private fun Modifier.dockControlCircle(
     style = style,
     shape = CircleShape,
     solidFill = solidFill,
-    cornerRadius = 40.dp,
     blurBackdrop = blurBackdrop,
 )
 
@@ -1202,7 +1193,6 @@ private fun GlassNavPill(
                 style = DockStyle.GLASS,
                 glass = glass,
                 shape = pillShape,
-                cornerRadius = 32.dp,
             )
             .padding(DockDimens.LensInset),
     ) {
@@ -1362,7 +1352,6 @@ private fun GlassCircleButton(
             }
             .dockControlCircle(
                 style = DockStyle.GLASS,
-                glass = glass,
                 solidFill = MaterialTheme.colorScheme.surface,
                 blurBackdrop = blurBackdrop,
             )

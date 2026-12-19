@@ -1284,7 +1284,7 @@ private fun GlassSettingsProvider(
     // Dock fill/blur for the dock + Appearance preview. Surface fills are derived separately by
     // GlassKind inside glassSurface, so Glass clarity can never move the dock.
     val dockGlass = remember(settings, glass, profile, performanceReason) {
-        resolveDockGlass(settings, glass, profile, performanceReason)
+        resolveDockGlass(settings, glass, profile)
     }
     // The one blur on/off decision for every glass surface.
     val blurAllowed = GlassBlurPolicy.allowed(settings)

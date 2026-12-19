@@ -53,7 +53,6 @@ fun resolveDockGlass(
     settings: AppSettings,
     glass: GlassSettings,
     profile: PerformanceProfile,
-    @Suppress("UNUSED_PARAMETER") systemReason: String? = null,
     sdkInt: Int = Build.VERSION.SDK_INT,
 ): DockGlassStyle {
     val opacity = glass.dockOpacity.coerceIn(0f, 1f)

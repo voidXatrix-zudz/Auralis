@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.auralis.app.ui.theme.GlassTokens
@@ -31,9 +30,6 @@ import com.auralis.app.ui.theme.GlassTokens
  * alone: [GlassKind] only chooses the role (Dock vs Panel), and the single [auralisGlass] modifier
  * does the rest by reading [LocalGlassConfig] + [LocalAppBackdrop]. No alpha, blur or outline
  * literal lives below this line.
- *
- * `refraction`, `cornerRadius` and `blur` are kept as parameters purely so the existing call
- * sites (dozens) compile unchanged; the backdrop engine owns all of that now.
  */
 @Composable
 fun Modifier.glassSurface(
@@ -58,7 +54,6 @@ fun Modifier.dockGlassMaterial(
     style: com.auralis.app.ui.components.DockStyle,
     shape: Shape,
     solidFill: Color? = null,
-    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = GlassTokens.RadiusXl,
     blurBackdrop: Boolean = true,
 ): Modifier {
     if (style == com.auralis.app.ui.components.DockStyle.SOLID) {
