@@ -46,7 +46,7 @@ import kotlinx.coroutines.withContext
  *  - **Medium** (~30 s foreground / ~60 s while playing): the account playlist list. Only changed
  *    playlists reach the UI; the songs of an open playlist are refetched by the caller on change.
  *  - **Slow** (~5 min, plus at start and after sign-in): a full reconciliation that follows the
- *    liked-songs continuations and removes anything no longer in the account.
+ *    liked-songs continuations and removes anything missing from the account.
  *
  * All network work is IO-dispatched and guarded by a single in-flight flag, so a slow poll never
  * overlaps itself. Failures back off exponentially (4→8→16→32→60 s, at least 60 s on 429/403) and a

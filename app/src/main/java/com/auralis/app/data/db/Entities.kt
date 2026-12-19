@@ -159,7 +159,7 @@ data class YouTubeSyncOpEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     /** CREATE, RENAME, DELETE, ADD_VIDEO or REMOVE_VIDEO. */
     val kind: String,
-    /** The local playlist row this change belongs to; 0 when it no longer exists (e.g. DELETE). */
+    /** The local playlist row this change belongs to; 0 when the row does not exist (e.g. DELETE). */
     val playlistId: Long,
     /** The remote playlist id, when it was already known at queue time. */
     val remoteId: String?,

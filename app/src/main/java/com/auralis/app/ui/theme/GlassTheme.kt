@@ -72,7 +72,7 @@ object GlassTokens {
     val Obsidian = Canvas
     val Silver = Cream
     val SilverMuted = Cream65
-    /** The old accent; the palette has no separate accent hue. */
+    /** Accent slot; the palette has no separate accent hue. */
     val Violet = Cream
     val Ice = Cream
     val OnAccent = Indigo
@@ -88,7 +88,7 @@ object GlassTokens {
     /** Primary fill: cream at full strength. */
     val AccentGradient = Brush.linearGradient(listOf(Cream, Cream))
 
-    /** The old glass sheen added a second white layer; the palette fill is already exact. */
+    /** No extra sheen layer; the palette fill is already exact. */
     val SurfaceSheen = Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
 
     val RadiusSm = 14.dp

@@ -177,9 +177,9 @@ fun ArtworkImage(
             ?: track?.artKey?.takeIf { it.matches(ArtworkKeyPattern) }
                 ?.let { key -> File(context.filesDir, "artwork/$key.jpg").takeIf(File::isFile) }
         // The track's OWN art wins. The playback URI can still describe the previous item for a
-        // moment after a skip (PlaybackController falls back to the last published artworkUri), and
-        // letting it lead painted the old song's cover again before the new one arrived. It stays
-        // in the list as a fallback.
+        // moment after a skip (PlaybackController falls back to the last published artworkUri), so
+        // letting it lead would paint the previous song's cover before the new one arrives. It
+        // stays in the list as a fallback.
         val primary = fromTrack ?: fromPlayback
         buildList {
             if (primary != null) add(primary)

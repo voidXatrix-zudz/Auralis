@@ -5,7 +5,7 @@ package com.auralis.app.data.youtube
  *
  * YouTube's `FEmusic_home` mixes playable songs, music videos, albums, playlists, mixes and artists
  * in the same shelf. The app renders each kind with the shape that fits it instead of turning every
- * shelf into an identical card row (the old behaviour in [com.auralis.app.ui.AppViewModel]).
+ * shelf into an identical card row.
  */
 enum class HomeRowStyle {
     /** Fallback used by the anonymous/curated rows: the renderer decides per card. */

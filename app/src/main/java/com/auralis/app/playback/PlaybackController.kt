@@ -94,8 +94,8 @@ class PlaybackController(private val context: Context) {
 
     /**
      * Refreshes [State.resolvedStream] from the registry for the current track. Keyed by the current
-     * video id, so a track change leaves the old format behind and reads as unresolved until the new
-     * song's own stream is published.
+     * video id, so a track change leaves the previous format behind and reads as unresolved until
+     * the new song's own stream is published.
      */
     private fun applyResolvedStream() {
         val stream = ResolvedStreams.current(currentVideoId())

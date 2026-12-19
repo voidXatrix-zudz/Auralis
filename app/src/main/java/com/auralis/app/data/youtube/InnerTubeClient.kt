@@ -931,8 +931,8 @@ class InnerTubeClient(
     }
 
     /**
-     * Minimal metadata for one song from the InnerTube `player` response, used to fill a queue entry
-     * that only had a video id (old History rows, sparse search cards). Best-effort and never throws;
+     * Minimal metadata for one song from the InnerTube `player` response, filling in a queue entry
+     * that only has a video id (history rows, sparse search cards). Best-effort and never throws;
      * like [openPlayback] it must never expire the session.
      */
     suspend fun songMetadata(videoId: String): YtSong? = withContext(Dispatchers.IO) {
@@ -1260,7 +1260,7 @@ class InnerTubeClient(
         url: String,
         extraQuery: Map<String, String>,
         anonymous: Boolean,
-        /** Signs with this session instead of the live one; used to re-check a flagged session. */
+        /** Signs with this session instead of the live one, for re-checking a flagged session. */
         signWith: YouTubeAuth? = null,
     ): Request.Builder {
         val builder = Request.Builder()

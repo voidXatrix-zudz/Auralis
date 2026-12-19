@@ -39,7 +39,7 @@ fun parseSavedCookies(cookieHeader: String): List<SavedCookie> {
 }
 
 /**
- * The `Set-Cookie` value used to restore one saved cookie. `__Host-` cookies must not carry a
+ * The `Set-Cookie` value for restoring one saved cookie. `__Host-` cookies must not carry a
  * Domain attribute; everything else is scoped to the URL it is set on by [installSavedCookies].
  */
 fun savedCookieSetValue(cookie: SavedCookie): String =

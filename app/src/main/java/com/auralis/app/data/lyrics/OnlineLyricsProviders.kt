@@ -283,11 +283,10 @@ class NetEaseProvider(http: ProviderHttp) : LyricsProvider {
 }
 
 /**
- * KuGou (unofficial): the mobile search service finds the song hash, `lyrics.kugou.com` returns a
+ * KuGou (unofficial): the mobile service finds the song hash, `lyrics.kugou.com` returns a
  * candidate id/accesskey, and the download endpoint returns the LRC as base64.
  *
- * The old `mobilecdn.kugou.com` search host is dead, so the mobile service is used instead. The
- * decoded file opens with credit lines ("Lyrics by: ...") stamped like lyrics, which are cut.
+ * The decoded file opens with credit lines ("Lyrics by: ...") stamped like lyrics, which are cut.
  */
 class KuGouProvider(http: ProviderHttp) : LyricsProvider {
     private val http = http

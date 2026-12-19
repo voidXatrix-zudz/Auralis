@@ -3,7 +3,7 @@ package com.auralis.app.data.lyrics
 import com.auralis.app.domain.model.Lyrics
 
 /**
- * Ranking used to pick the best lyrics when several providers answer for the same song: word-synced
+ * Ranking for picking the best lyrics when several providers answer for the same song: word-synced
  * beats line-synced beats plain text, and a higher match confidence breaks ties inside a tier.
  *
  * [preferSynced] mirrors the user's "prefer synced lyrics" setting; when it is off, every result is

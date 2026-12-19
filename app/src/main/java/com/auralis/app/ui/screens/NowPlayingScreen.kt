@@ -85,9 +85,8 @@ import com.auralis.app.ui.components.qualityBadgeContent
 import com.auralis.app.ui.components.rememberBluetoothAudioOutputName
 
 /**
- * Landscape used to fall back to the pre-Blend layouts, so rotating the phone swapped the Now
- * Playing screen for a different design. The Blend screen now owns both orientations. Flip this
- * to true only to bring the old landscape layouts back for comparison.
+ * When true, landscape uses the legacy landscape layouts instead of the Blend design. The Blend
+ * screen owns both orientations; this exists only for comparison.
  */
 private const val LEGACY_LANDSCAPE_LAYOUTS = false
 
@@ -401,7 +400,7 @@ fun NowPlayingScreen(
                 }
             }
             // 28dp under the capsules (or the song info when none). The seek label is
-            // transient, so it no longer reserves a fixed-height empty box.
+            // transient, so it does not reserve a fixed-height empty box.
             Spacer(Modifier.height(28.dp))
             if (dragging != null) {
                 Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {

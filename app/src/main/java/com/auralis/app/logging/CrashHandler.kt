@@ -26,8 +26,8 @@ import java.util.Locale
  * - Keeps only the newest [MAX_REPORTS] reports.
  * - Guards against a crash loop: a second crash within [LOOP_WINDOW_MS] writes the file but does
  *   not launch the report screen (which would flicker on and off forever).
- * - Hands the process off to the previously installed handler so the platform still restarts/kills
- *   the app normally.
+ * - Hands the process off to the handler installed before this one so the platform still
+ *   restarts/kills the app normally.
  */
 object CrashHandler {
     const val CRASH_DIR = "crash"

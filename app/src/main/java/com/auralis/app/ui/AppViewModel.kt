@@ -192,7 +192,7 @@ data class HomeRow(
     val showAll: Boolean = false,
     val loading: Boolean = false,
     val error: String? = null,
-    /** Video id used to page more songs in through the InnerTube radio (null when not pageable). */
+    /** Video id that pages more songs in through the InnerTube radio (null when not pageable). */
     val seedVideoId: String? = null,
     /** Browse continuation for a signed-in YouTube shelf row. */
     val continuation: String? = null,
@@ -428,7 +428,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     /** The in-flight email-code challenge, kept between "send code" and "verify code". */
     private var pendingEmail: EmailCodeChallenge? = null
     /**
-     * Uptime of the last Google sign-in tap, or 0 when none is pending. Used to tell "the browser
+     * Uptime of the last Google sign-in tap, or 0 when none is pending. Tells "the browser
      * round-trip is still in progress" from "we came back with nothing", so a dropped callback can
      * never leave the login screen spinning forever.
      */
@@ -1552,8 +1552,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     fun retryYouTubeLibrary() = syncYouTubeAccount(includeHome = false, force = true)
 
     /**
-     * A playlist card tap opens the detail page. It no longer starts playback: the user chooses a
-     * song (or Play/Shuffle) on the screen, which is the behaviour a library playlist already had.
+     * A playlist card tap opens the detail page without starting playback; the user chooses a
+     * song (or Play/Shuffle) on the screen.
      */
     fun openYouTubePlaylist(playlist: YtPlaylist) {
         push(
@@ -1777,7 +1777,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         // "Personalized Home" off: Home is the plain local Home, which does not use this feed.
         if (settings.value.personalizedHome.not()) return
         // Default Home (For You): the account's own `FEmusic_home` shelves when connected, otherwise a
-        // clean local fallback with a Connect card — never the public charts (the old logged-out bug).
+        // clean local fallback with a Connect card, never the public charts.
         if (category == HomeCategory.FOR_YOU) {
             if (isYouTubeAuthenticated()) loadSignedInHome(force) else loadLocalHome(force)
             return
@@ -2700,7 +2700,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 cookie = session.cookie,
                 visitorData = session.visitorData,
                 // Continue keeps the saved identity until the ordered account refresh corrects it;
-                // a different account sends none, so the old profile is never inherited.
+                // a fresh sign-in sends none, so a different account's profile is never inherited.
                 name = session.name,
                 email = session.email,
                 avatarUrl = session.avatarUrl,
@@ -2760,7 +2760,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * "Use a different account": expires the Google browser cookies by name so the chooser cannot
-     * silently resume the old account, then opens the sign-in dialog. The stored session is kept (and
+     * silently resume the signed-in account, then opens the sign-in dialog. The stored session is kept (and
      * the switch stays usable) until a successful sign-in replaces it, so cancelling the chooser
      * changes nothing.
      */
@@ -2834,7 +2834,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         // Start the end-to-end latency clock; PlaybackService logs resolved/ready/audible against it.
         // `playbackStart` never substitutes the list's first song for a missing tap; the tapped song
-        // plays on its own instead. That was the old index-0 bug on a stale/mismatched list.
+        // plays on its own instead.
         val start = playbackStart(track, list)
         if (!start.found) AppLog.w("Playback", "Tapped YouTube song was missing from the queue; playing it alone")
         val epoch = prepareQueueReplacement(start.queue.mapTo(HashSet()) { it.id })
@@ -3111,8 +3111,8 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Starts [track] inside [list]. If the caller handed a list that does not contain the tapped
-     * track, the tapped song is played on its own: falling back to index 0 (the old behaviour)
-     * quietly played a different song, which is exactly what the Liked Songs rows showed.
+     * track, the tapped song is played on its own instead of falling back to index 0 and playing a
+     * different song.
      */
     fun play(track: Track, list: List<Track> = tracks.value) =
         playList(track, list, PlaybackContext.Local)
@@ -4221,7 +4221,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
             val saved = runCatching { container.lyrics.offsetMs(track.id) }.getOrDefault(0)
             if (loadedLyricsTrackId == track.id) _lyricsOffsetMs.value = saved
         }
-        // Prefetched or previously visited track: show the fully parsed result in one frame.
+        // Prefetched or cached track: show the fully parsed result in one frame.
         container.lyrics.cached(track.id)?.let { cached ->
             loadedLyricsTrackId = track.id
             _lyrics.value = cached
@@ -4801,7 +4801,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
         rememberRemoteTracks(displayed.queue)
         if (saved.none { !it.isRemote }) return
 
-        // Local rows need their library URI, tags and artwork; drop the ones that no longer exist.
+        // Local rows need their library URI, tags and artwork; drop rows missing from the library.
         val library = awaitLibrary()
         val showing = _restoredPlayback.value ?: return
         val resolved = saved.mapNotNull { item -> if (item.isRemote) item.checkpointToTrack() else library[item.id] }

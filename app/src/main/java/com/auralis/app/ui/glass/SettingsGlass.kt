@@ -37,8 +37,8 @@ import kotlin.math.roundToInt
  *
  * Pages are composed inside the root's recorded layer, and the root deliberately provides
  * `LocalAppBackdrop = null` to them: a surface must never sample the layer it is being recorded
- * into (that re-enters the RenderNode and aborts the renderer). That is why Settings used to get
- * only the flat tint fallback while the dock, which sits outside that layer, got the real glass.
+ * into (that re-enters the RenderNode and aborts the renderer). The dock sits outside that layer
+ * and can sample it directly; Settings needs a layer of its own.
  *
  * This scaffold gives Settings a layer of its own, the same pattern the full-screen player uses:
  *  - the ambient background (the app wallpaper, or soft cream glows) is recorded into a

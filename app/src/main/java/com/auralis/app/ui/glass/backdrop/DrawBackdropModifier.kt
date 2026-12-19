@@ -206,7 +206,7 @@ private class DrawBackdropElement(
         node.invalidateDrawCache()
         // The element state above (tint via onDrawSurface, backdrop, shape) changed, so the draw
         // must be re-issued as well. `invalidateDrawCache()` only re-observes the effect scope and
-        // never invalidates the draw itself, so a rebuilt chain could keep painting the old tint
+        // never invalidates the draw itself, so a rebuilt chain could keep painting a stale tint
         // until some sibling happened to repaint. The shadow/highlight elements already do this.
         node.invalidateDraw()
     }

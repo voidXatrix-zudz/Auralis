@@ -18,7 +18,7 @@ enum class LyricsSource { EMBEDDED, LRC, USER, LRCLIB }
 
 /**
  * How precisely the lyrics are timed: [WORD] has per-word timings, [LINE] only line starts, and
- * [PLAIN] has no timestamps at all. Used to prefer word-synced results over line-synced ones.
+ * [PLAIN] has no timestamps at all. Word-synced results rank above line-synced ones.
  */
 enum class LyricsSync { PLAIN, LINE, WORD }
 

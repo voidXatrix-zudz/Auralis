@@ -166,7 +166,7 @@ class AppContainer(context: Context) {
     }
     /** YouTube source: keyless search + lazily resolved audio stream URLs. */
     val youtubeAuth by lazy { com.auralis.app.data.youtube.YouTubeAuthStore(appContext) }
-    /** Off-screen WebView used to recover cookies without a dialog. */
+    /** Off-screen WebView that recovers cookies without a dialog. */
     val youTubeSilentRefresh by lazy {
         com.auralis.app.data.youtube.YouTubeSilentRefresh(appContext)
     }

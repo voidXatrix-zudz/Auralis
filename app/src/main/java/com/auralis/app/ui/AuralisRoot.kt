@@ -239,7 +239,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
     val spotifyImports by viewModel.spotifyImports.collectAsStateWithLifecycle()
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     // Collect the playback state once, then expose only the slices this screen needs as derived
-    // state. The position tick (every 500 ms) no longer recomposes the whole app shell.
+    // state, so the position tick (every 500 ms) does not recompose the whole app shell.
     val playbackState by viewModel.playback.collectAsStateWithLifecycle()
     val playbackTrackId by remember { derivedStateOf { playbackState.trackId } }
     val isPlaying by remember { derivedStateOf { playbackState.playing } }
@@ -1062,7 +1062,7 @@ fun AuralisRoot(viewModel: AppViewModel) {
                     // the full player records its own content into the SAME layer as the
                     // pages (only one of the two composes), so its own glass samples the player
                     // background instead of falling back to a flat tint.
-                    // Not recorded into the app layer any more: the pages stay composed behind the
+                    // Not recorded into the app layer: the pages stay composed behind the
                     // sheet (and keep their scroll position), and own that layer alone.
                     modifier = Modifier
                         .fillMaxSize()

@@ -18,9 +18,9 @@ val LocalAppBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 /**
  * the recording lambda MUST draw an opaque background first, then the content.
  *
- * If the recorded layer is transparent anywhere, glass shows sharp, unblurred text through it -
- * the exact cause of the old "text shows through the dock" bug. A single stable lambda keeps
- * `rememberLayerBackdrop` from rebuilding the layer on every recomposition. No allocations here.
+ * If the recorded layer is transparent anywhere, glass shows sharp, unblurred text through it
+ * ("text shows through the dock"). A single stable lambda keeps `rememberLayerBackdrop` from
+ * rebuilding the layer on every recomposition. No allocations here.
  */
 val OpaqueLayerOnDraw: ContentDrawScope.() -> Unit = {
     drawRect(GlassTokens.Canvas)

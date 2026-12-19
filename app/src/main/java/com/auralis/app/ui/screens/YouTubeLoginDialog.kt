@@ -71,7 +71,7 @@ data class YouTubeCapturedSession(
     /**
      * Saved display identity, carried only on the Continue path. A one-tap re-confirm must not blank
      * the name while the account refresh is still in flight; a fresh sign-in passes none, so a
-     * different account never inherits the old profile.
+     * different account never inherits another account's profile.
      */
     val name: String = "",
     val email: String = "",
@@ -113,7 +113,7 @@ fun YouTubeLoginDialog(
     // The saved identity used by the Continue label. Cleared when the user asks for a different
     // account, so the button can never name the previous account during the new sign-in.
     var labelProfile by remember { mutableStateOf(if (forceSignIn) null else savedSession) }
-    // Bumped on "Use a different account"; a probe that started on the old page must not re-enable
+    // Bumped on "Use a different account"; a probe started before the bump must not re-enable
     // Continue for the account the user is leaving.
     var generation by remember { mutableStateOf(0) }
 

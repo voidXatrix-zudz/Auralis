@@ -491,7 +491,7 @@ class YouTubeRepository(
     }
 
     /**
-     * Re-validates a session that was previously flagged expired. One account/account_menu request
+     * Re-validates a session flagged as expired. One account/account_menu request
      * signs with the stored cookie regardless of the flag; a 2xx clears it, otherwise one silent
      * refresh gets a chance, and only when both fail does the flag stay (with a 30-minute backoff).
      * This rescues a session a transient refusal had marked dead, and it is the only path that
@@ -691,7 +691,7 @@ class YouTubeRepository(
         }
     }
 
-    /** The last stored page for one playlist, ignoring its TTL; used to paint the screen instantly. */
+    /** The last stored page for one playlist, ignoring its TTL, so the screen paints instantly. */
     suspend fun cachedPlaylistSongs(playlistId: String): List<YtSong> {
         val entry = runCatching { cache?.get(playlistCacheKey(normalizePlaylistBrowseId(playlistId))) }.getOrNull()
             ?: return emptyList()

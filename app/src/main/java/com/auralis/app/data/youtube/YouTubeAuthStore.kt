@@ -122,7 +122,7 @@ data class YouTubeAuth(
     /** When the cookie was last confirmed by a sign-in, a rotation or a silent refresh. */
     val lastRefreshedAt: Long = 0L,
 ) {
-    /** The secret used to derive the SAPISIDHASH header. */
+    /** The secret for deriving the SAPISIDHASH header. */
     val sapisid: String? get() = signingCookieValue(cookie)
 
     /** A usable signed-in session. An expired session drops the app to anonymous mode. */

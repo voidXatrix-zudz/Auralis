@@ -49,8 +49,8 @@ internal fun mergeProviderOrder(stored: List<String>): List<String> {
 }
 
 /**
- * One-time migration for the renamed "Dock opacity" control. The old "Dock transparency" direction is
- * inverted (transparency 30% == opacity 70%) and the result is clamped to the 0..100 range.
+ * Converts a stored "Dock transparency" value to "Dock opacity" (transparency 30% == opacity 70%) and
+ * clamps the result to the 0..100 range.
  */
 internal fun dockTransparencyToOpacity(transparencyPercent: Int): Int =
     (100 - transparencyPercent).coerceIn(0, 100)

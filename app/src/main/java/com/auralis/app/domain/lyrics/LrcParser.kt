@@ -89,7 +89,7 @@ object LrcParser {
      * non-negative, a line's end is never before its start, words are ordered, a word's end is the
      * next word's start (never zero or negative), and the last word of a line keeps a null end so it
      * lights on arrival instead of stretching across a possible instrumental gap. A line whose words
-     * no longer reproduce its display text (broken/duplicated tags) has its words dropped, so broken
+     * do not reproduce its display text (broken/duplicated tags) has its words dropped, so broken
      * word timings never render and the line falls back to line-level sync.
      */
     private fun normalize(lines: List<LrcLine>): List<LrcLine> {

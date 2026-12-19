@@ -75,7 +75,8 @@ object AudioEffectsEngine {
 
     /**
      * Attaches to [audioSessionId] and applies [initial]. Safe to call repeatedly: a new session id
-     * releases the old effects and re-creates them; the same session only re-applies settings.
+     * releases the effects for the previous session and re-creates them; the same session only
+     * re-applies settings.
      */
     @Synchronized
     fun attach(audioSessionId: Int, initial: AppSettings) {

@@ -25,7 +25,7 @@ import com.auralis.app.data.db.YouTubeRecentEntity
 class YouTubeHistorySync(
     private val dao: YouTubeDao,
     private val fetch: suspend () -> YouTubeLoadResult<List<YtSong>>,
-    /** Best-effort metadata for one video id, used to fill placeholder rows left by in-app plays. */
+    /** Best-effort metadata for one video id that fills placeholder rows left by in-app plays. */
     private val fetchMetadata: suspend (String) -> YtSong? = { null },
 ) {
     /**

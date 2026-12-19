@@ -727,7 +727,7 @@ private fun WordSyncText(
     }
 }
 
-/** Horizontal extent of [start]..[end] on one visual line, used to split a wrapped word's fraction. */
+/** Horizontal extent of [start]..[end] on one visual line, for splitting a wrapped word's fraction. */
 private fun karaokeSegmentWidth(layout: TextLayoutResult, start: Int, end: Int, lineIndex: Int): Float {
     val from = maxOf(start, layout.getLineStart(lineIndex))
     val to = minOf(end, layout.getLineEnd(lineIndex, visibleEnd = false))

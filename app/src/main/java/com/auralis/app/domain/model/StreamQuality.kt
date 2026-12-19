@@ -4,7 +4,7 @@ package com.auralis.app.domain.model
 enum class StreamSourceMode { AUTO, NEWPIPE, INNERTUBE, YOUTUBEJS }
 
 /**
- * A network streaming quality tier. [approxKbps] is the target used to pick the closest audio-only
+ * A network streaming quality tier. [approxKbps] is the target for picking the closest audio-only
  * stream at or below it; [BEST] means "highest available".
  */
 enum class StreamQuality(val label: String, val approxKbps: Int) {

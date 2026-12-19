@@ -139,9 +139,8 @@ data class PlaybackStart(val queue: List<Track>, val index: Int, val found: Bool
 /**
  * Chooses what to hand the player for a tap in [list].
  *
- * When [track] is not in [list] the old code coerced the missing index to 0 and played a completely
- * different song. Here the tapped song is played on its own instead, so a mismatched list can never
- * substitute another track.
+ * When [track] is not in [list], the tapped song is played on its own instead of falling back to
+ * index 0, so a mismatched list can never substitute another track.
  */
 fun playbackStart(track: Track, list: List<Track>): PlaybackStart {
     val index = list.indexOfFirst { it.id == track.id }

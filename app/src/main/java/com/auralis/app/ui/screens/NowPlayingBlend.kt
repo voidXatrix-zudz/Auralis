@@ -2060,7 +2060,7 @@ private fun SlimSlider(
                 .height(8.dp)
                 .then(
                     if (trackColor == Color.Unspecified) {
-                        // Glass track; without a backdrop it falls back to the old flat 48% white.
+                        // Glass track; without a backdrop it falls back to flat 48% white.
                         Modifier.playerGlass(
                             RoundedCornerShape(4.dp),
                             lens = false,
@@ -2087,9 +2087,9 @@ private fun SlimSlider(
 /* --------------------------------------------------------------------------------------------- */
 
 /**
- * The queue panel that now lives inside Now Playing, between the header and the timeline. It reuses
- * the exact same reorder/remove/play callbacks as the old full-screen page, and fades its top and
- * bottom edges so rows never collide with the header or the timeline.
+ * The queue panel inside Now Playing, between the header and the timeline. It reuses the
+ * reorder/remove/play callbacks of the full-screen queue, and fades its top and bottom edges so
+ * rows never collide with the header or the timeline.
  */
 @Composable
 private fun QueuePanel(

@@ -205,8 +205,8 @@ class PlaybackService : MediaLibraryService() {
         // URL on Media3's loading thread, so the queue can be built instantly and streams resolve
         // just in time without blocking the UI.
         // HTTP(S) audio goes through the ONE shared OkHttp client. That client's connection pool is
-        // already warmed by stream prefetching, so the first frame no longer pays DNS + TCP + TLS to
-        // the googlevideo host. content:// and file:// still use the default data sources.
+        // already warmed by stream prefetching, so the first frame skips DNS + TCP + TLS to the
+        // googlevideo host. content:// and file:// still use the default data sources.
         val httpFactory = OkHttpDataSource.Factory((application as AuralisApp).container.playbackHttp)
             .setUserAgent(YOUTUBE_USER_AGENT)
         // Streamed audio is read as bounded range requests (googlevideo paces a long open-ended read
@@ -319,7 +319,7 @@ class PlaybackService : MediaLibraryService() {
                 // no second notification is ever created).
                 runCatching { (application as AuralisApp).container.liveSync.setPlaybackActive(isPlaying) }
                 if (isPlaying) {
-                    // A skip's play landed; the latch is no longer needed.
+                    // A skip's play landed; clear the autoplay latch.
                     autoPlayOnReady = false
                     // One end-to-end "tap → audible" line per tap, for the Logs screen. The
                     // generation (not the media id) is the key so re-tapping the same song logs again.

@@ -61,7 +61,7 @@ fun HistoryScreen(
     onBack: () -> Unit = {},
 ) {
     // Retries follow the rows that are actually on this screen and stop when it is left or the app
-    // is backgrounded, so no polling continues for a song the user can no longer see.
+    // is backgrounded, so no polling continues for rows off screen.
     val pendingMetadata = remember(entries) {
         entries.map { it.track }.filter { it.needsMetadataFill }
     }
