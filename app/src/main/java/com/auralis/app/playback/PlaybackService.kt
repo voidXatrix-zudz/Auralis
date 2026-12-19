@@ -73,12 +73,14 @@ import com.auralis.app.logging.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.concurrent.Callable
 import kotlin.math.roundToInt
 
 /**
@@ -559,22 +561,29 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> {
-            val items = runBlocking(Dispatchers.IO) { children(parentId, page, pageSize) }
-            return Futures.immediateFuture(LibraryResult.ofItemList(items, params))
-        }
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            Futures.submit(
+                Callable<LibraryResult<ImmutableList<MediaItem>>> {
+                    runBlocking { LibraryResult.ofItemList(children(parentId, page, pageSize), params) }
+                },
+                Dispatchers.IO.asExecutor(),
+            )
 
         override fun onGetItem(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             mediaId: String,
-        ): ListenableFuture<LibraryResult<MediaItem>> {
-            val item = runBlocking(Dispatchers.IO) { itemFor(mediaId) }
-            return Futures.immediateFuture(
-                if (item == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-                else LibraryResult.ofItem(item, null),
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.submit(
+                Callable<LibraryResult<MediaItem>> {
+                    runBlocking {
+                        val item = itemFor(mediaId)
+                        if (item == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                        else LibraryResult.ofItem(item, null)
+                    }
+                },
+                Dispatchers.IO.asExecutor(),
             )
-        }
 
         override fun onSearch(
             session: MediaLibrarySession,
@@ -591,19 +600,22 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> {
-            val results = runBlocking(Dispatchers.IO) {
-                val search = query.trim()
-                if (search.isBlank()) return@runBlocking emptyList()
-                val tracks = containerTracks()
-                tracks.filter {
-                    it.title.contains(search, true) || it.artist.contains(search, true) ||
-                        it.album.contains(search, true) || it.genres.any { genre -> genre.contains(search, true) }
-                }.drop(page.coerceAtLeast(0) * pageSize.coerceAtLeast(1)).take(pageSize.coerceAtLeast(50))
-                    .map(::toMediaItem)
-            }
-            return Futures.immediateFuture(LibraryResult.ofItemList(results, params))
-        }
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            Futures.submit(
+                Callable<LibraryResult<ImmutableList<MediaItem>>> {
+                    runBlocking {
+                        val search = query.trim()
+                        val tracks = if (search.isBlank()) emptyList() else containerTracks()
+                        val results = tracks.filter {
+                            it.title.contains(search, true) || it.artist.contains(search, true) ||
+                                it.album.contains(search, true) || it.genres.any { genre -> genre.contains(search, true) }
+                        }.drop(page.coerceAtLeast(0) * pageSize.coerceAtLeast(1)).take(pageSize.coerceAtLeast(50))
+                            .map(::toMediaItem)
+                        LibraryResult.ofItemList(results, params)
+                    }
+                },
+                Dispatchers.IO.asExecutor(),
+            )
 
         override fun onConnect(
             session: MediaSession,
@@ -650,7 +662,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun children(parentId: String, page: Int, pageSize: Int): List<MediaItem> {
+    private suspend fun children(parentId: String, page: Int, pageSize: Int): List<MediaItem> {
         val safeSize = pageSize.coerceIn(1, 500)
         val offset = page.coerceAtLeast(0) * safeSize
         return when {
@@ -667,7 +679,7 @@ class PlaybackService : MediaLibraryService() {
             parentId == ARTISTS -> containerTracks().groupBy { it.artist.ifBlank { "Unknown artist" } }
                 .toSortedMap(String.CASE_INSENSITIVE_ORDER).keys.drop(offset).take(safeSize)
                 .map { browseItem("artist:$it", it) }
-            parentId == PLAYLISTS -> runBlocking(Dispatchers.IO) {
+            parentId == PLAYLISTS -> {
                 (application as AuralisApp).container.database.playlistDao().getAll()
                     .drop(offset).take(safeSize).map { browseItem("playlist:${it.id}", it.name) }
             }
@@ -681,7 +693,7 @@ class PlaybackService : MediaLibraryService() {
             parentId.startsWith("playlist:") -> {
                 val playlistId = parentId.removePrefix("playlist:").toLongOrNull() ?: return emptyList()
                 val db = (application as AuralisApp).container.database
-                val entries = runBlocking(Dispatchers.IO) { db.playlistDao().getAllEntries().filter { it.playlistId == playlistId } }
+                val entries = db.playlistDao().getAllEntries().filter { it.playlistId == playlistId }
                 val byId = containerTracks().associateBy { it.id }
                 entries.sortedBy { it.position }.mapNotNull { byId[it.trackId] }.drop(offset).take(safeSize).map(::toMediaItem)
             }
@@ -689,7 +701,7 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun itemFor(mediaId: String): MediaItem? = when {
+    private suspend fun itemFor(mediaId: String): MediaItem? = when {
         mediaId == ROOT -> browseItem(ROOT, "AURALIS")
         mediaId == LIBRARY -> browseItem(LIBRARY, "All songs")
         mediaId == ALBUMS -> browseItem(ALBUMS, "Albums")
@@ -697,17 +709,16 @@ class PlaybackService : MediaLibraryService() {
         mediaId == PLAYLISTS -> browseItem(PLAYLISTS, "Playlists")
         mediaId.startsWith("album:") || mediaId.startsWith("artist:") ->
             browseItem(mediaId, mediaId.substringAfter(':'))
-        mediaId.startsWith("playlist:") -> runBlocking(Dispatchers.IO) {
-            val id = mediaId.removePrefix("playlist:").toLongOrNull() ?: return@runBlocking null
+        mediaId.startsWith("playlist:") -> {
+            val id = mediaId.removePrefix("playlist:").toLongOrNull() ?: return null
             (application as AuralisApp).container.database.playlistDao().getAll().firstOrNull { it.id == id }
                 ?.let { browseItem(mediaId, it.name) }
         }
         else -> containerTracks().firstOrNull { it.id == mediaId }?.let(::toMediaItem)
     }
 
-    private fun containerTracks(): List<Track> = runBlocking(Dispatchers.IO) {
+    private suspend fun containerTracks(): List<Track> =
         (application as AuralisApp).container.database.trackDao().getAllNow().map { it.toDomain() }
-    }
 
     private fun browseItem(id: String, title: String): MediaItem = MediaItem.Builder()
         .setMediaId(id)
