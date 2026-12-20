@@ -11,6 +11,7 @@ import com.auralis.app.data.sources.AutoScanWorker
 import com.auralis.app.data.youtube.YOUTUBE_USER_AGENT
 import com.auralis.app.logging.AppLog
 import com.auralis.app.logging.CrashHandler
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toPath
 
@@ -74,7 +75,14 @@ class AuralisApp : Application() {
      * A small disk cache lets remote YouTube artwork survive process restarts and scroll-backs.
      */
     private fun configureImageLoader() {
+        // The default dispatcher allows 5 concurrent requests per host; a screen of covers all comes
+        // from the same one or two image hosts, so raise it to load the grid in fewer waves.
+        val imageDispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+        }
         val imageClient = OkHttpClient.Builder()
+            .dispatcher(imageDispatcher)
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                     .header("User-Agent", YOUTUBE_USER_AGENT)

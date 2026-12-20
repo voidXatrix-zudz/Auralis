@@ -46,6 +46,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.auralis.app.data.artwork.ArtworkResolver
+import com.auralis.app.data.youtube.ARTWORK_LARGEST_PX
 import com.auralis.app.data.youtube.fallbackThumbnailUrl
 import com.auralis.app.data.youtube.normalizeArtworkUrl
 import com.auralis.app.domain.model.Track
@@ -116,7 +117,7 @@ fun prefetchArtworkUrls(
         .distinct()
         .take(36)
         .forEach { raw ->
-            val data = normalizeArtworkUrl(raw)
+            val data = normalizeArtworkUrl(raw, artworkBucketPx(targetPx))
             val request = ImageRequest.Builder(context)
                 .data(data)
                 .size(targetPx)
@@ -126,6 +127,25 @@ fun prefetchArtworkUrls(
             loader.enqueue(request)
         }
 }
+
+/**
+ * Remote art is stored at [ARTWORK_LARGEST_PX]. Lists only need a few hundred pixels, so the request
+ * asks the image host for the next size bucket up from what is drawn. Fewer bytes, faster first paint.
+ */
+internal fun artworkBucketPx(targetPx: Int): Int = when {
+    targetPx <= 160 -> 200
+    targetPx <= 320 -> 400
+    targetPx <= 640 -> 720
+    targetPx <= 960 -> 960
+    else -> ARTWORK_LARGEST_PX
+}
+
+private fun Any.sizedForDisplay(targetPx: Int): Any =
+    if (this is String && (startsWith("http", ignoreCase = true) || startsWith("//"))) {
+        normalizeArtworkUrl(this, artworkBucketPx(targetPx))
+    } else {
+        this
+    }
 
 /** Local sidecar art (downloaded songs) is used directly; anything else is treated as a remote URL. */
 private fun localOrRemoteArt(value: String): Any = when {
@@ -234,7 +254,7 @@ fun ArtworkImage(
         val request = remember(context, effectiveImage, targetPx) {
             effectiveImage?.let { data ->
                 ImageRequest.Builder(context)
-                    .data(data)
+                    .data(data.sizedForDisplay(targetPx))
                     .size(targetPx)
                     .crossfade(false)
                     .memoryCachePolicy(CachePolicy.ENABLED)

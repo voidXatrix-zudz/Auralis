@@ -76,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -879,6 +880,18 @@ class PlaybackService : MediaLibraryService() {
                 jioFallbackReason = "no match"
             } else {
                 val matchStarted = System.currentTimeMillis()
+                // JioSaavn stays first. If it has not produced a stream within JIO_HEDGE_MS, start the
+                // YouTube resolve in the background so a JioSaavn miss does not pay for it serially.
+                // The resolver de-duplicates in-flight work and caches the result under the same key
+                // the fallback below reads, so this is free when JioSaavn answers in time.
+                val hedge = if (forcedResolver == null && !bypassResolveCache) {
+                    val hedgeQuality = com.auralis.app.data.network.NetworkQuality.effective(this, settings)
+                    readAheadScope.launch {
+                        delay(JIO_HEDGE_MS)
+                        AppLog.i("Timing", "JioSaavn not ready after $JIO_HEDGE_MS ms; warming the YouTube stream in the background")
+                        runCatching { container.youtube.resolveStream(videoId, hedgeQuality) }
+                    }
+                } else null
                 val matched = runBlocking {
                     withTimeoutOrNull(JIO_MATCH_BUDGET_MS) { container.jioSaavn.match(title, artist, duration) }
                 }
@@ -888,6 +901,7 @@ class PlaybackService : MediaLibraryService() {
                     runBlocking { withTimeoutOrNull(JIO_RESOLVE_BUDGET_MS) { container.jioSaavn.resolveStreamInfo(song, limit) } }
                 }
                 if (saavnStream != null) {
+                    hedge?.cancel()
                     jioServedMediaId = YOUTUBE_TRACK_PREFIX + videoId
                     jioServedKbps = saavnStream.bitrateKbps
                     AppLog.i("Timing", "JioSaavn ready in ${System.currentTimeMillis() - matchStarted} ms")
@@ -1444,6 +1458,7 @@ class PlaybackService : MediaLibraryService() {
         private const val JIO_MAX_RETRIES = 3
         private const val JIO_MATCH_BUDGET_MS = 2_500L
         private const val JIO_RESOLVE_BUDGET_MS = 3_000L
+        private const val JIO_HEDGE_MS = 1_000L
         private const val TAG = "AuralisService"
         private const val RADIO_NEXT_WAIT_MS = 8_000L
         private const val ROOT = "auralis_root"

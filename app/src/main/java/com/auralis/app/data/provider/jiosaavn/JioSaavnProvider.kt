@@ -61,17 +61,58 @@ internal fun pickDurationSeconds(topLevel: String?, nested: String?): Int =
     listOf(topLevel, nested)
         .firstNotNullOfOrNull { it?.trim()?.toIntOrNull()?.takeIf { seconds -> seconds > 0 } } ?: 0
 
+private val BRACKETED_PATTERN = Regex("\\([^)]*\\)|\\[[^]]*]")
+private val FROM_REMASTER_PATTERN = Regex("\\s[-–—]\\s*(from|remaster(ed)?)\\b.*$")
+private val BOILERPLATE_PATTERN = Regex("\\b(official video|lyrics|audio)\\b")
+private val FEATURING_PATTERN = Regex("\\b(feat\\.?|ft\\.?).*$")
+private val NON_WORD_PATTERN = Regex("[^\\p{L}\\p{N}]+")
+private val WHITESPACE_PATTERN = Regex("\\s+")
+private val ARTIST_SEPARATOR_PATTERN = Regex("[,/&•;]+|\\s+and\\s+", RegexOption.IGNORE_CASE)
+private val TOPIC_SUFFIX_PATTERN = Regex("\\s[-–—]\\s*topic\\s*$", RegexOption.IGNORE_CASE)
+
 internal fun normalizeForMatch(value: String): String = value.lowercase()
-    .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
-    .replace(Regex("\\s[-–—]\\s*(from|remaster(ed)?)\\b.*$"), " ")
-    .replace(Regex("\\b(official video|lyrics|audio)\\b"), " ")
-    .replace(Regex("\\b(feat\\.?|ft\\.?).*$"), " ")
-    .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-    .trim().replace(Regex("\\s+"), " ")
+    .replace(BRACKETED_PATTERN, " ")
+    .replace(FROM_REMASTER_PATTERN, " ")
+    .replace(BOILERPLATE_PATTERN, " ")
+    .replace(FEATURING_PATTERN, " ")
+    .replace(NON_WORD_PATTERN, " ")
+    .trim().replace(WHITESPACE_PATTERN, " ")
+
+/**
+ * Words that mark a different recording of the same song. [normalizeForMatch] drops bracketed text,
+ * so "Song (Remix)" and "Song" look identical there; two titles may only be treated as the same
+ * song when their tag sets are equal.
+ */
+private val VERSION_TAG_PATTERNS: List<Pair<String, Regex>> = listOf(
+    "remix" to Regex("\\b(remix(ed)?|rmx|bootleg|flip)\\b"),
+    "live" to Regex("\\blive\\b"),
+    "acoustic" to Regex("\\b(acoustic|unplugged|stripped)\\b"),
+    "instrumental" to Regex("\\b(instrumental|karaoke)\\b"),
+    "slowed" to Regex("\\bslowed\\b"),
+    "reverb" to Regex("\\breverb\\b"),
+    "sped" to Regex("\\b(sped up|speed up|nightcore)\\b"),
+    "lofi" to Regex("\\blo-?fi\\b"),
+    "cover" to Regex("\\bcover\\b"),
+    "reprise" to Regex("\\breprise\\b"),
+    "mashup" to Regex("\\bmash-?up\\b"),
+    "8d" to Regex("\\b8d\\b"),
+    "bass" to Regex("\\bbass boosted\\b"),
+    "extended" to Regex("\\bextended\\b"),
+    "radio" to Regex("\\bradio edit\\b"),
+    "demo" to Regex("\\bdemo\\b"),
+)
+
+internal fun versionTags(title: String): Set<String> {
+    val lower = title.lowercase()
+    return VERSION_TAG_PATTERNS.mapNotNullTo(sortedSetOf<String>()) { (tag, pattern) ->
+        tag.takeIf { pattern.containsMatchIn(lower) }
+    }
+}
 
 internal fun splitArtists(value: String): List<String> =
-    value.split(Regex("[,/&•;]+|\\s+and\\s+", RegexOption.IGNORE_CASE))
-        .map { normalizeForMatch(it).replace(" ", "") }
+    value.replace(TOPIC_SUFFIX_PATTERN, "")
+        .split(ARTIST_SEPARATOR_PATTERN)
+        .map { normalizeForMatch(it).replace(" ", "").removeSuffix("vevo") }
         .filter(String::isNotBlank)
 
 internal fun artistsOverlap(requested: String, candidate: String): Boolean {
@@ -224,7 +265,7 @@ class JioSaavnProvider(client: OkHttpClient) : MusicProvider<JioSaavnTrack> {
     }
 
     suspend fun match(title: String, artist: String, durationSeconds: Int?): JioSaavnTrack? {
-        val key = "${normalizeForMatch(title)}|${normalizeForMatch(artist)}|${durationSeconds ?: 0}"
+        val key = "${normalizeForMatch(title)}|${versionTags(title).joinToString("+")}|${normalizeForMatch(artist)}|${durationSeconds ?: 0}"
         matchCache[key]?.let { cached -> tracksById[cached.id] = cached; return cached }
         if ((noMatchUntil[key] ?: 0L) > System.currentTimeMillis()) return null
         val shared = matchInFlight.computeIfAbsent(key) {
@@ -427,6 +468,7 @@ class JioSaavnProvider(client: OkHttpClient) : MusicProvider<JioSaavnTrack> {
     private fun matches(title: String, artist: String, duration: Int?, candidate: JioSaavnTrack): Boolean {
         val wanted = normalizeForMatch(title)
         if (wanted.isBlank() || wanted != normalizeForMatch(candidate.title)) return false
+        if (versionTags(title) != versionTags(candidate.title)) return false
         // "Unknown artist" is what the Home card mapper writes when a card has no subtitle; it is
         // the absence of artist information, not an artist name, so it cannot rule a match out.
         val knownArtist = isKnownJioSaavnArtist(artist)
@@ -515,6 +557,7 @@ class JioSaavnProvider(client: OkHttpClient) : MusicProvider<JioSaavnTrack> {
         fun matchesYouTubeTrack(saavn: Track, youtube: Track): Boolean {
             val wanted = normalizeForMatch(saavn.title)
             if (wanted.isBlank() || wanted != normalizeForMatch(youtube.title)) return false
+            if (versionTags(saavn.title) != versionTags(youtube.title)) return false
             if (!artistsOverlap(saavn.artist, youtube.artist)) return false
             return saavn.durationMs > 0L && youtube.durationMs > 0L &&
                 kotlin.math.abs(saavn.durationMs - youtube.durationMs) <= DURATION_TOLERANCE_SECONDS * 1_000L
