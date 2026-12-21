@@ -680,9 +680,6 @@ fun BlendNowPlayingScreen(
                                 onPrevious = onPrevious,
                                 onPlayPause = onPlayPause,
                                 onNext = onNext,
-                                // Slightly larger transport controls only in the plain album-art view; Lyrics
-                                // and Queue panels keep the original dimensions.
-                                enlargedControls = panel == NowPlayingPanel.NONE,
                                 playbackError = playback.error,
                                 bluetoothOutputName = bluetoothOutputName,
                                 deviceName = deviceName,
@@ -703,7 +700,6 @@ fun BlendNowPlayingScreen(
                                 onOutput = { audioInfoOpen = false; audioOutputOpen = true },
                                 onOutputLabelClick = { audioInfoOpen = false; audioOutputOpen = true },
                                 compact = compact,
-                                collapsedGaps = 1f - morph,
                                 isCinematicLyricsOpen = isCinematicLyricsOpen,
                             )
                         }
@@ -1229,9 +1225,8 @@ private fun CompactHeaderRow(
 }
 
 /**
- * Bottom block: timeline, transport, volume, icon row and the output label. The gaps below the
- * timeline breathe out to the reference spacing while collapsed and settle back to the original
- * values as a panel opens, so the timeline lands exactly where it always did in Lyrics/Queue.
+ * Bottom block: timeline, transport, volume, icon row and the output label. Its spacing is fixed so
+ * the block keeps the same height and position whether the plain view, lyrics or queue is showing.
  */
 @Composable
 private fun BlendControls(
@@ -1244,7 +1239,6 @@ private fun BlendControls(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
-    enlargedControls: Boolean,
     playbackError: String?,
     bluetoothOutputName: String?,
     deviceName: String,
@@ -1261,15 +1255,14 @@ private fun BlendControls(
     onOutput: () -> Unit,
     onOutputLabelClick: () -> Unit,
     compact: Boolean,
-    // 1f while the collapsed layout is showing, 0f once a panel is open. The lower gaps breathe out
-    // toward the reference spacing only in the collapsed view, so Lyrics/Queue land exactly as before.
-    collapsedGaps: Float,
     isCinematicLyricsOpen: Boolean = false,
 ) {
-    val gapLabelsTransport = if (compact) 8.dp else (14f + 22f * collapsedGaps).dp
-    val gapTransportVolume = if (compact) 6.dp else (12f + 34f * collapsedGaps).dp
-    val gapVolumeIcons = if (compact) 6.dp else (12f + 12f * collapsedGaps).dp
-    val gapIconsLabel = if (compact) 6.dp else (6f + 14f * collapsedGaps).dp
+    // The controls never change size or position when a panel opens or closes: only the artwork and
+    // the area above this block move.
+    val gapLabelsTransport = if (compact) 8.dp else 36.dp
+    val gapTransportVolume = if (compact) 6.dp else 46.dp
+    val gapVolumeIcons = if (compact) 6.dp else 24.dp
+    val gapIconsLabel = if (compact) 6.dp else 20.dp
     val bottomScrim = if (isCinematicLyricsOpen) {
         Modifier.background(
             Brush.verticalGradient(
@@ -1306,7 +1299,6 @@ private fun BlendControls(
                 onPrevious = onPrevious,
                 onPlayPause = onPlayPause,
                 onNext = onNext,
-                enlargedControls = enlargedControls,
             )
             playbackError?.let {
                 Text(
@@ -1317,13 +1309,9 @@ private fun BlendControls(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            if (!lyricsActive) {
-                Spacer(Modifier.height(gapTransportVolume))
-                VolumeRow()
-                Spacer(Modifier.height(gapVolumeIcons))
-            } else {
-                Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
-            }
+            Spacer(Modifier.height(gapTransportVolume))
+            VolumeRow()
+            Spacer(Modifier.height(gapVolumeIcons))
             BottomIconRow(
                 lyricsActive = lyricsActive,
                 queueActive = queueActive,
@@ -1335,20 +1323,18 @@ private fun BlendControls(
                 onOutput = onOutput,
                 onQueue = onQueueToggle,
             )
-            if (!lyricsActive) {
-                Spacer(Modifier.height(gapIconsLabel))
-                Text(
-                    text = bluetoothOutputName ?: deviceName,
-                    color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button, onClick = onOutputLabelClick),
-                )
-            }
+            Spacer(Modifier.height(gapIconsLabel))
+            Text(
+                text = bluetoothOutputName ?: deviceName,
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOutputLabelClick),
+            )
             Spacer(Modifier.height(10.dp))
         }
     }
@@ -1742,48 +1728,61 @@ private fun BlendTimeline(
             color = Color.White.copy(alpha = 0.85f),
             fontSize = 13.sp,
         )
-        Row(
-            Modifier.weight(1f),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (centerLabel == null) {
-                Icon(
-                    Icons.Rounded.Headphones,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            if (centerLabel == null) {
-                Text(
-                    qualityText,
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(role = Role.Button, onClick = onCenterLabelClick),
-                )
+        // The centre label swaps between the bitrate and "Lyrics by ..." when the lyrics panel opens;
+        // it fades instead of cutting, and nothing around it moves.
+        Crossfade(
+            targetState = centerLabel,
+            modifier = Modifier.weight(1f),
+            animationSpec = if (com.auralis.app.ui.glass.rememberReduceMotion()) {
+                tween(0)
             } else {
-                val labelColor = Color.White.copy(alpha = 0.7f)
-                val labelStyle = LocalTextStyle.current.copy(
-                    color = labelColor,
-                    fontSize = 12.sp,
-                    textDecoration = TextDecoration.Underline,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Lyrics by ", style = labelStyle, maxLines = 1)
+                AuralisMotion.tweenCreamy(AuralisMotion.Fast)
+            },
+            label = "timelineCentreLabel",
+        ) { label ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (label == null) {
+                    Icon(
+                        Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (label == null) {
                     Text(
-                        text = centerLabel.name,
-                        style = labelStyle,
+                        qualityText,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = if (centerLabel.providerId != null) {
-                            Modifier.clickable(role = Role.Button, onClick = onCenterLabelClick)
-                        } else Modifier,
+                        modifier = Modifier.clickable(role = Role.Button, onClick = onCenterLabelClick),
                     )
-                    if (centerLabel.outOfSync) Text(" · out of sync", style = labelStyle, maxLines = 1)
+                } else {
+                    val labelColor = Color.White.copy(alpha = 0.7f)
+                    val labelStyle = LocalTextStyle.current.copy(
+                        color = labelColor,
+                        fontSize = 12.sp,
+                        textDecoration = TextDecoration.Underline,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Lyrics by ", style = labelStyle, maxLines = 1)
+                        Text(
+                            text = label.name,
+                            style = labelStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (label.providerId != null) {
+                                Modifier.clickable(role = Role.Button, onClick = onCenterLabelClick)
+                            } else Modifier,
+                        )
+                        if (label.outOfSync) Text(" · out of sync", style = labelStyle, maxLines = 1)
+                    }
                 }
             }
         }
@@ -1801,14 +1800,11 @@ private fun TransportRow(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
-    enlargedControls: Boolean,
 ) {
-    // Normal album-art mode gets slightly larger transport controls; Lyrics (and any open panel) keeps
-    // the original dimensions. Play/Pause stays the most prominent in both cases.
-    val sideSize = if (enlargedControls) 76.dp else 56.dp
-    val sideIcon = if (enlargedControls) 52.dp else 34.dp
-    val playSize = if (enlargedControls) 92.dp else 64.dp
-    val playIcon = if (enlargedControls) 72.dp else 48.dp
+    val sideSize = 76.dp
+    val sideIcon = 52.dp
+    val playSize = 92.dp
+    val playIcon = 72.dp
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             TransportButton(Icons.Rounded.SkipPrevious, "Previous", sideSize, sideIcon, onPrevious)
