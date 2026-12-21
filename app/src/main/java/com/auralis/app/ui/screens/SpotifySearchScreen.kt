@@ -354,7 +354,7 @@ fun SpotifySearchScreen(
             if (q.isBlank()) {
                 if (youtube && !youtubeSignedIn) {
                     item(key = "signin") {
-                        Box(Modifier.creamyItemReveal()) {
+                        Box(creamyItemReveal()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -374,7 +374,7 @@ fun SpotifySearchScreen(
                 val plain = recentSearches.filter { it.lowercase() !in pickedQueries }
                 if (picks.isNotEmpty() || plain.isNotEmpty()) {
                     item(key = "recents-title") {
-                        Box(Modifier.creamyItemReveal()) {
+                        Box(creamyItemReveal()) {
                             Text(
                                 "Recents",
                                 Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
@@ -419,7 +419,7 @@ fun SpotifySearchScreen(
                         }
                     }
                     item(key = "recents-clear") {
-                        Box(Modifier.fillMaxWidth().creamyItemReveal().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().then(creamyItemReveal()).padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier
                                     .clip(CircleShape)
@@ -463,12 +463,12 @@ fun SpotifySearchScreen(
                         }
                     }
                     youtubeLoading -> if (suggestions.isEmpty()) item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().creamyItemReveal().padding(48.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().then(creamyItemReveal()).padding(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(28.dp), color = SpGreen, strokeWidth = 3.dp)
                         }
                     }
                     youtubeError != null -> item(key = "error") {
-                        Box(Modifier.creamyItemReveal()) {
+                        Box(creamyItemReveal()) {
                             Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(youtubeError, color = SpSub, textAlign = TextAlign.Center)
                                 TextButton(onClick = { onSearchYouTube(q) }) { Text("Try again", color = SpTitle) }
@@ -476,13 +476,13 @@ fun SpotifySearchScreen(
                         }
                     }
                     settled && suggestions.isEmpty() -> item(key = "none") {
-                        Box(Modifier.creamyItemReveal()) { SpMessage("No results found for “$q”", "Check the spelling or try a different keyword.") }
+                        Box(creamyItemReveal()) { SpMessage("No results found for “$q”", "Check the spelling or try a different keyword.") }
                     }
                 }
             } else {
                 if (found.isEmpty()) {
                     item(key = "none-local") {
-                        Box(Modifier.creamyItemReveal()) { SpMessage("No results found for “$q”", "Nothing in your library matches.") }
+                        Box(creamyItemReveal()) { SpMessage("No results found for “$q”", "Nothing in your library matches.") }
                     }
                 } else {
                     items(found, key = { it.id }) { track ->

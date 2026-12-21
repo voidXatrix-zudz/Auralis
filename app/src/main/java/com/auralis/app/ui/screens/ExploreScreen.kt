@@ -182,7 +182,7 @@ fun ExploreMoodScreen(
                 )
                 Text(
                     when {
-                        state.loading -> "Loading songsâ€¦"
+                        state.loading -> "Loading songs…"
                         state.error != null -> "Couldn't load"
                         else -> "${state.tracks.size} songs"
                     },

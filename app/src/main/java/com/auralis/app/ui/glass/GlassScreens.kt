@@ -344,7 +344,7 @@ fun GlassLibraryScreen(
                 item(key = "title") { GlassLibraryTitle() }
                 if (searchOpen) {
                     item(key = "search") {
-                        Box(Modifier.creamyItemReveal()) {
+                        Box(creamyItemReveal()) {
                             GlassSearchField(query, { query = it }, "Search your library", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
                         }
                     }
@@ -400,7 +400,7 @@ fun GlassLibraryScreen(
                             (youtubeActive && youtubeLibraryLoading && youtubePlaylists.isEmpty())
                         if (glassFirstLoad) {
                             item(key = "loading") {
-                                Box(Modifier.creamyItemReveal()) {
+                                Box(creamyItemReveal()) {
                                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
                                 }
                             }
@@ -448,7 +448,7 @@ fun GlassLibraryScreen(
                         }
                         if (youtubeLibraryError != null) {
                             item(key = "error") {
-                                Box(Modifier.creamyItemReveal()) {
+                                Box(creamyItemReveal()) {
                                     Row(
                                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -466,7 +466,7 @@ fun GlassLibraryScreen(
                         }
                         if (playlistRows.isEmpty() && !showTiles && youtubeLibraryError == null) {
                             item(key = "none") {
-                                Box(Modifier.creamyItemReveal()) {
+                                Box(creamyItemReveal()) {
                                     Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
                                         Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -505,7 +505,7 @@ fun GlassLibraryScreen(
                         }
                         if (showTiles && followedShown.isNotEmpty()) {
                             item(key = "followed-heading") {
-                                Box(Modifier.creamyItemReveal()) { LibrarySectionHeading("Followed artists") }
+                                Box(creamyItemReveal()) { LibrarySectionHeading("Followed artists") }
                             }
                             items(followedShown, key = { "artist:" + (it.browseId ?: it.name) }) { artist -> LibraryArtistRow(artist) }
                         }

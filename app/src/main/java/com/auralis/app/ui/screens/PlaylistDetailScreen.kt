@@ -115,7 +115,7 @@ fun PlaylistDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("Delete playlist?") },
-            text = { Text("â€œ$playlistNameâ€ will be removed. Your songs stay in the library.") },
+            text = { Text("“$playlistName” will be removed. Your songs stay in the library.") },
             confirmButton = { TextButton(onClick = { onDelete(); confirmingDelete = false }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } },
         )

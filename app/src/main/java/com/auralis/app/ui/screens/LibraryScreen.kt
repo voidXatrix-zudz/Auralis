@@ -445,7 +445,7 @@ fun LibraryScreen(
                 ) {
                     if (firstLoad) {
                         item {
-                            Box(Modifier.creamyItemReveal()) {
+                            Box(creamyItemReveal()) {
                                 LinearProgressIndicator(
                                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                                 )
@@ -482,7 +482,7 @@ fun LibraryScreen(
                     // otherwise the user sees "No playlists yet" and believes their data is gone.
                     if (youtubeLibraryError != null) {
                         item {
-                            Box(Modifier.creamyItemReveal()) {
+                            Box(creamyItemReveal()) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -501,7 +501,7 @@ fun LibraryScreen(
 
                     if (playlistRows.isEmpty() && !showTiles && youtubeLibraryError == null) {
                         item {
-                            Box(Modifier.fillMaxWidth().creamyItemReveal().padding(36.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth().then(creamyItemReveal()).padding(36.dp), contentAlignment = Alignment.Center) {
                                 Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

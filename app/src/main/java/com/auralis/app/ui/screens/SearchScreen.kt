@@ -192,7 +192,7 @@ fun SearchScreen(
                 }
                 youtubeResults.isEmpty() -> SearchHint(
                     title = "No YouTube results",
-                    body = "Nothing matches â€œ$normalizedQueryâ€. Try a different spelling.",
+                    body = "Nothing matches “$normalizedQuery”. Try a different spelling.",
                 )
                 else -> TrackRows(
                     tracks = youtubeResults,
@@ -277,7 +277,7 @@ private fun RecentSearches(
                         IconButton(onClick = { onDelete(item) }) {
                             Icon(
                                 Icons.Rounded.Close,
-                                "Remove â€œ$itemâ€ from recent searches",
+                                "Remove “$item” from recent searches",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )

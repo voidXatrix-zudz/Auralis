@@ -157,14 +157,14 @@ fun YouTubeHomeScreen(
             }
             if (error != null) {
                 item(key = "error") {
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         HomeErrorBanner(error, state.refreshing, style, onRetry = onRefresh)
                     }
                 }
             }
             if (!signedIn && rows.isEmpty()) {
                 item(key = "connect") {
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         HomeConnectCard(expired, style, onConnect = onSignIn)
                     }
                 }
@@ -188,7 +188,7 @@ fun YouTubeHomeScreen(
                 }
                 if (!signedIn && index == connectAfter) {
                     item(key = "connect") {
-                        Box(Modifier.creamyItemReveal()) {
+                        Box(creamyItemReveal()) {
                             HomeConnectCard(expired, style, onConnect = onSignIn)
                         }
                     }
@@ -203,11 +203,11 @@ fun YouTubeHomeScreen(
                         state.loadState == HomeLoadState.NotStarted ||
                         state.loadState == HomeLoadState.Loading ->
                         item(key = "skeleton") {
-                            Box(Modifier.creamyItemReveal()) { HomeSkeleton(style) }
+                            Box(creamyItemReveal()) { HomeSkeleton(style) }
                         }
                     signedIn && state.loadState == HomeLoadState.Loaded ->
                         item(key = "empty") {
-                            Box(Modifier.creamyItemReveal()) { HomeEmpty(style, onRetry = onRefresh) }
+                            Box(creamyItemReveal()) { HomeEmpty(style, onRetry = onRefresh) }
                         }
                 }
             }
@@ -301,7 +301,7 @@ private fun CollectionSheet(
                 )
                 else -> LazyColumn(Modifier.heightIn(max = 460.dp)) {
                     items(tracks, key = { it.id }) { track ->
-                        Box(Modifier.creamyItemReveal()) {
+                        Box(creamyItemReveal()) {
                             CollectionRow(track, onPlayTrack, onLike)
                         }
                     }

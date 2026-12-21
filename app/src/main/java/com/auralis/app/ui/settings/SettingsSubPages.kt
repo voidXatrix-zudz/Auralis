@@ -797,9 +797,9 @@ private fun YouTubeMusicSettingsPage(settings: AppSettings, actions: SettingsAct
             }
         }
         if (settings.youtubeIntegration) {
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Home") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Home") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         SettingsSwitchRow(
                             Icons.Rounded.Insights,
@@ -810,9 +810,9 @@ private fun YouTubeMusicSettingsPage(settings: AppSettings, actions: SettingsAct
                     }
                 }
             }
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Library filter") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Library filter") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         SettingsSwitchRow(
                             Icons.Rounded.MusicNote,
@@ -825,9 +825,9 @@ private fun YouTubeMusicSettingsPage(settings: AppSettings, actions: SettingsAct
             }
         }
         if (actions.youtubeSignedIn) {
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Sync to YouTube") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Sync to YouTube") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         SettingsSwitchRow(Icons.Rounded.History, "Sync my listening to YouTube Music", "Report plays to your account", settings.youtubeSyncHistory) { on -> actions.onUpdate { it.copy(youtubeSyncHistory = on) } }
                         SettingsDivider()
@@ -843,9 +843,9 @@ private fun YouTubeMusicSettingsPage(settings: AppSettings, actions: SettingsAct
                     }
                 }
             }
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Account and sync") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Account and sync") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         SettingsSwitchRow(
                             Icons.Rounded.Sync,
@@ -874,9 +874,9 @@ private fun YouTubeMusicSettingsPage(settings: AppSettings, actions: SettingsAct
                     }
                 }
             }
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Diagnostics") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Diagnostics") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         SettingsRow(
                             Icons.Rounded.Wifi,
@@ -947,9 +947,9 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
         // Glass is a fixed dark treatment: the light/dark mode chips and the accent palette only
         // apply to the Normal theme, so they are hidden here while Glass is selected.
         if (!isGlass) {
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Mode") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Mode") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemeMode.entries.forEach { mode ->
@@ -959,9 +959,9 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
                     }
                 }
             }
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Accent") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Accent") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Accents.all.forEach { (name, color) ->
@@ -980,9 +980,9 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
         item { SettingsSectionLabel("Player background") }
         item { SettingsGroupCard { Box(Modifier.padding(12.dp)) { PlayerBackgroundSelector(selected = settings.playerBackground, onSelect = { option -> actions.onUpdate { it.copy(playerBackground = option) } }) } } }
         if (isGlass) {
-            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Glass") } }
+            item { Box(creamyItemReveal()) { SettingsSectionLabel("Glass") } }
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroupCard {
                         SliderSetting(
                             "Dock transparency",
@@ -1025,7 +1025,7 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
             }
             if (BuildConfig.DEBUG) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                         GlassDebugPanel(dock = previewDock, backdrop = previewBackdrop)
                     }
                 }

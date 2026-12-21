@@ -210,7 +210,7 @@ fun GlassSettingsScreen(
 
             if (clerkSignedIn && matches("Account", "profile", "sign out", "clerk", "email")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Account", Icons.Rounded.Person) {
                         InfoNote(
                             clerkName.ifBlank { "Signed in" } +
@@ -230,7 +230,7 @@ fun GlassSettingsScreen(
 
             if (matches("Appearance", "theme", "glass", "clarity", "accent", "performance", "dock", "blur", "refraction", "rainbow", "frost", "light")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Appearance", Icons.Rounded.Palette) {
                         AppearanceSection(settings, onUpdate)
                     }
@@ -239,7 +239,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Playback", "equalizer", "bass", "speed", "balance", "replay", "crossfade", "gesture")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Playback", Icons.Rounded.Headphones) {
                         PlaybackSection(settings, onUpdate, onOpenEqualizer)
                     }
@@ -248,7 +248,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Lyrics", "Library", "lyric", "scroll", "size", "folder", "songs")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Lyrics & Library", Icons.Rounded.Lyrics) {
                         LyricsSection(settings, onUpdate, sources)
                     }
@@ -257,7 +257,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Storage", "Download", "folder", "library", "source")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Storage & Download", Icons.Rounded.Storage) {
                         StorageSection(sources, onAddFolder, pendingRemoval = { pendingRemoval = it })
                     }
@@ -266,7 +266,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Extensions", "equalizer", "wrapped")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Extensions", Icons.Rounded.Extension) {
                         RowItem(Icons.Rounded.Equalizer, "Equalizer", "Presets, bands, bass boost and virtualizer", onOpenEqualizer)
                         RowItem(Icons.Rounded.Insights, "AURALIS Wrapped", "Your listening recap and top tracks", onOpenWrapped, showDivider = false)
@@ -276,7 +276,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Files", "Metadata", "App", "version", "folder", "scan", "update")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Files, Metadata & App", Icons.Rounded.Folder) {
                         RowItem(Icons.Rounded.FolderOpen, "Music folders", "${sources.size} linked folder${if (sources.size == 1) "" else "s"}", null)
                         RowItem(Icons.Rounded.Tune, "Metadata editor", "Available from Now Playing → Edit tags", null)
@@ -289,7 +289,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Backup", "restore", "export")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Backup", Icons.Rounded.Backup) {
                         RowItem(Icons.Rounded.CloudUpload, "Backup & restore", "Versioned JSON export and restore", onOpenBackup, showDivider = false)
                     }
@@ -298,7 +298,7 @@ fun GlassSettingsScreen(
             }
             if (matches("Logs", "diagnostics", "privacy", "support")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("Logs", Icons.Rounded.BugReport) {
                         RowItem(Icons.Rounded.BugReport, "Logs & diagnostics", "Device checks, app logs and export", onOpenLogs)
                         InfoNote("Diagnostics stay on this device. AURALIS does not upload listening history or crash logs.")
@@ -308,7 +308,7 @@ fun GlassSettingsScreen(
             }
             if (matches("About", "privacy", "version", "app")) {
                 item {
-                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     SettingsGroup("About", Icons.Rounded.Info) {
                         RowItem(Icons.Rounded.Info, "About & privacy", "Licences, privacy and project credits", onOpenAbout, showDivider = false)
                     }

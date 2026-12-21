@@ -129,9 +129,9 @@ fun SettingsScreen(
 
         // Clerk account (the app-level identity). Hidden on keyless builds where Clerk is not configured.
         if (clerkSignedIn) {
-            item { Box(Modifier.creamyItemReveal()) { SectionTitle("Account") } }
+            item { Box(creamyItemReveal()) { SectionTitle("Account") } }
             item {
-                Box(Modifier.creamyItemReveal()) {
+                Box(creamyItemReveal()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         AccountAvatar(
                             imageUrl = accountImageUrl,
@@ -177,7 +177,7 @@ fun SettingsScreen(
         }
         if (settings.youtubeIntegration) {
             item {
-                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                Box(Modifier.fillMaxWidth().then(creamyItemReveal())) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         CreamyCrossfade(
                             targetState = youtubeSignedIn,
@@ -379,7 +379,7 @@ fun SettingsScreen(
         }
         if (sources.isEmpty()) {
             item {
-                Box(Modifier.creamyItemReveal()) {
+                Box(creamyItemReveal()) {
                     Text(
                         "No folders added yet.",
                         style = MaterialTheme.typography.bodyMedium,

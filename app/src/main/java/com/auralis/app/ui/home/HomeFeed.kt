@@ -58,13 +58,13 @@ fun HomeRowBlock(
         when (row) {
             is HomeRowUi.TopPicks -> CardRow {
                 items(row.picks, key = { it.key }) { pick ->
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         TopPickCard(pick, style, onClick = pick.onClick)
                     }
                 }
                 if (row.hasMore) {
                     item(key = "more") {
-                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                        Box(creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
                     }
                 }
             }
@@ -88,39 +88,39 @@ fun HomeRowBlock(
 
             is HomeRowUi.Videos -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         VideoCard(card, style, onClick = { onOpenCard(card) })
                     }
                 }
                 if (row.hasMore) {
                     item(key = "more") {
-                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                        Box(creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
                     }
                 }
             }
 
             is HomeRowUi.SquareCards -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         SquareArtCard(card, style, onClick = { onOpenCard(card) })
                     }
                 }
                 if (row.hasMore) {
                     item(key = "more") {
-                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                        Box(creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
                     }
                 }
             }
 
             is HomeRowUi.Artists -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         HomeArtistCard(card, style, onClick = { onOpenCard(card) })
                     }
                 }
                 if (row.hasMore) {
                     item(key = "more") {
-                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                        Box(creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
                     }
                 }
             }
@@ -277,7 +277,7 @@ fun LocalHomeFeed(
             }
             if (tracks.isEmpty() || rows.isEmpty()) {
                 item(key = "empty") {
-                    Box(Modifier.creamyItemReveal()) {
+                    Box(creamyItemReveal()) {
                         HomeEmptyLibrary(
                             noFolder = sources.isEmpty(),
                             scanning = scanning,
