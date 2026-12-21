@@ -3,9 +3,10 @@ package com.auralis.app.ui.glass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.ArtistAvatar
+import com.auralis.app.ui.motion.pressClickable
+import com.auralis.app.ui.motion.pressScale
 import com.auralis.app.ui.screens.LibrarySortOption
 
 /** An artist shown in the Library's "Followed artists" section and under the Artists filter. */
@@ -140,7 +144,7 @@ fun LibraryTopChrome(
                     onSearch,
                 )
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onOpenSettings),
+                    Modifier.size(40.dp).clip(CircleShape).pressClickable(role = Role.Button, onClick = onOpenSettings),
                     contentAlignment = Alignment.Center,
                 ) {
                     AccountAvatar(
@@ -157,7 +161,7 @@ fun LibraryTopChrome(
 @Composable
 private fun PillButton(icon: ImageVector, description: String, tint: Color, onClick: () -> Unit) {
     Box(
-        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+        Modifier.size(40.dp).clip(CircleShape).pressClickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp)) }
 }
@@ -178,12 +182,22 @@ fun LibraryFlatRow(
     trailing: (@Composable () -> Unit)? = null,
     art: @Composable () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Row(
         modifier
             .fillMaxWidth()
             .then(
-                if (onClick != null) Modifier.combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
-                else Modifier,
+                if (onClick != null) {
+                    Modifier
+                        .pressScale(pressSource)
+                        .combinedClickable(
+                            interactionSource = pressSource,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = onClick,
+                            onLongClick = onLongClick,
+                        )
+                } else Modifier,
             )
             .padding(start = 16.dp, end = if (trailing != null) 0.dp else 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -227,10 +241,18 @@ fun LibraryGridCell(
     subtitleTrailing: (@Composable () -> Unit)? = null,
     art: @Composable () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Column(
         modifier
+            .pressScale(pressSource)
             .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = pressSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(4.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) { art() }
@@ -350,7 +372,7 @@ fun LibraryItemSheet(
         )
         actions.forEach { action ->
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = action.onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().pressClickable(role = Role.Button, onClick = action.onClick).padding(horizontal = 24.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -365,7 +387,7 @@ fun LibraryItemSheet(
 @Composable
 private fun SheetRow(label: String, active: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().pressClickable(role = Role.Button, onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

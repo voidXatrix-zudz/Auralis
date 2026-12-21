@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.auralis.app.ui.motion.pressClickable
 
 /**
  * Lyrics timing offset dialog with coarse (±500 ms) and fine (±50 ms) steppers.
@@ -124,7 +125,7 @@ private fun OffsetStepPill(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(if (highlighted) Color.White else Color.White.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

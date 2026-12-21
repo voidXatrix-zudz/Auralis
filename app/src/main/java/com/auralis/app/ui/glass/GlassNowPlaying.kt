@@ -140,6 +140,7 @@ import com.auralis.app.ui.components.QualityBadgeContent
 import com.auralis.app.ui.components.qualityBadgeContent
 import com.auralis.app.ui.components.rememberBluetoothAudioOutputName
 import com.auralis.app.ui.screens.LiquidLyricsScreen
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LyricsTypography
 import kotlin.math.abs
@@ -619,7 +620,7 @@ fun GlassNowPlayingScreen(
                                 .clip(CircleShape)
                                 .background(playButtonColor, CircleShape)
                                 .border(1.dp, Color.Transparent, CircleShape)
-                                .clickable(role = Role.Button, onClick = onPlayPause),
+                                .pressClickable(role = Role.Button, onClick = onPlayPause),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -696,7 +697,7 @@ fun GlassNowPlayingScreen(
             if (candidates.isEmpty()) Text("All library songs are already queued.")
             else LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 itemsIndexed(candidates, key = { _, item -> item.id }) { _, item ->
-                    Row(Modifier.fillMaxWidth().clickable { onAddToQueue(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().pressClickable { onAddToQueue(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         GlassArtwork(item, Modifier.size(42.dp), 12.dp)
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(item.title.ifBlank { item.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1181,7 +1182,7 @@ private fun InlineLyricLine(
 /** Audio-quality indicator built only from the file's own properties. */
 @Composable
 private fun GlassQualityBadge(content: QualityBadgeContent, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    GlassPanel(modifier.clickable(role = Role.Button, onClick = onClick), CircleShape) {
+    GlassPanel(modifier.pressClickable(role = Role.Button, onClick = onClick), CircleShape) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (content.tag != null) Text(content.tag, style = MaterialTheme.typography.labelSmall, color = GlassTokens.Ice, modifier = Modifier.padding(end = 8.dp))
             if (content.details.isNotEmpty()) Text(content.details, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1214,7 +1215,7 @@ private fun GlassBluetoothBadge(name: String, modifier: Modifier = Modifier) {
 @Composable
 private fun GlassTool(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(
-        Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 6.dp),
+        Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).pressClickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

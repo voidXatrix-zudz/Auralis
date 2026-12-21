@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -99,6 +98,7 @@ import com.auralis.app.ui.components.PlayerBackgroundSelector
 import com.auralis.app.ui.performance.LocalPerformanceProfile
 import com.auralis.app.ui.performance.LocalPerformanceReason
 import com.auralis.app.ui.performance.VisualPerformanceTier
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 import kotlin.math.roundToInt
 
@@ -596,7 +596,7 @@ private fun AppearanceSection(settings: AppSettings, onUpdate: ((AppSettings) ->
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(
+            .pressClickable(
                 role = Role.Button,
                 onClick = {
                     drag.value = null
@@ -869,7 +869,7 @@ private fun StorageSection(sources: List<MusicSource>, onAddFolder: () -> Unit, 
                     Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .clickable { pendingRemoval(source) },
+                        .pressClickable { pendingRemoval(source) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.Delete, "Remove ${source.name}", tint = GlassTokens.SilverMuted, modifier = Modifier.size(18.dp))
@@ -927,7 +927,7 @@ private fun SettingRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(if (onClick != null) Modifier.pressClickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1055,7 +1055,7 @@ private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect:
                     .clip(RoundedCornerShape(11.dp))
                     // Selected segment inverts to a cream fill with indigo text.
                     .background(if (active) GlassTokens.Cream else Color.Transparent)
-                    .clickable { onSelect(value) }
+                    .pressClickable { onSelect(value) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {

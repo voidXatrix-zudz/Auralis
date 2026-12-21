@@ -4,7 +4,6 @@ import android.os.Build
 import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -135,6 +134,7 @@ import com.auralis.app.ui.glass.dockGlassMaterial
 import com.auralis.app.ui.glass.glassSurface
 import com.auralis.app.ui.glass.resolveDockGlass
 import com.auralis.app.ui.nav.Destination
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.performance.LocalDeviceConditions
 import com.auralis.app.ui.performance.LocalPerformanceMode
 import com.auralis.app.ui.performance.LocalPerformanceProfile
@@ -939,7 +939,7 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
                             Box(
                                 Modifier.size(40.dp).clip(CircleShape).background(color)
                                     .border(2.dp, if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent, CircleShape)
-                                    .clickable { actions.onUpdate { it.copy(accent = name) } },
+                                    .pressClickable { actions.onUpdate { it.copy(accent = name) } },
                             )
                         }
                     }
@@ -1044,7 +1044,7 @@ private fun GlassDebugPanel(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable { open = !open }
+                .pressClickable { open = !open }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1437,7 +1437,7 @@ private fun AppTextRow(title: String, summary: String?, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .pressClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)

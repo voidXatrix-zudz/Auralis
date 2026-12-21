@@ -1,6 +1,5 @@
 package com.auralis.app.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +27,7 @@ import com.auralis.app.data.db.PlaylistEntity
 import com.auralis.app.data.youtube.YtPlaylist
 import com.auralis.app.data.youtube.normalizePlaylistBrowseId
 import com.auralis.app.domain.model.Track
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.glass.GlassMaterialAlertDialog
 
 /**
@@ -179,7 +179,7 @@ private fun PlaylistPickRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressClickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

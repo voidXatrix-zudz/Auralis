@@ -47,6 +47,7 @@ import com.auralis.app.data.youtube.YtCard
 import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.components.ArtistAvatar
 import com.auralis.app.ui.components.ArtworkImage
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.AuralisMotion
 
 /** Big discovery card: artwork or a flat AURALIS colour field with a generic geometric shape. */
@@ -325,7 +326,7 @@ fun HomeArtistCard(card: YtCard, style: HomeStyle, onClick: () -> Unit, modifier
         modifier
             .width(HomeDimens.ArtistCard)
             .clip(RoundedCornerShape(HomeDimens.MiniCardRadius))
-            .clickable(role = Role.Button, onClick = onClick)
+            .pressClickable(role = Role.Button, onClick = onClick)
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -364,7 +365,7 @@ fun HomeMoreCard(style: HomeStyle, onClick: () -> Unit, modifier: Modifier = Mod
             .height(HomeDimens.MoreCard)
             .clip(RoundedCornerShape(HomeDimens.MiniCardRadius))
             .background(style.surfaceAlt)
-            .clickable(role = Role.Button, onClick = onClick),
+            .pressClickable(role = Role.Button, onClick = onClick),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

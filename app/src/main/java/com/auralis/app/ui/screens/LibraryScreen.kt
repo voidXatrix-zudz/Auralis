@@ -9,7 +9,6 @@ import com.auralis.app.ui.glass.GlassMenu
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -343,7 +342,7 @@ fun LibraryScreen(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
                         .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), CircleShape)
-                        .clickable { plusOpen = true }
+                        .pressClickable { plusOpen = true }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -358,7 +357,7 @@ fun LibraryScreen(
             }
             IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) query = "" }) { Icon(Icons.Rounded.Search, "Search library") }
             Box(
-                Modifier.size(36.dp).clip(CircleShape).clickable { onOpenSettings() },
+                Modifier.size(36.dp).clip(CircleShape).pressClickable { onOpenSettings() },
                 contentAlignment = Alignment.Center,
             ) {
                 AccountAvatar(imageUrl = profileImageUrl, contentDescription = "Open settings", modifier = Modifier.fillMaxSize())

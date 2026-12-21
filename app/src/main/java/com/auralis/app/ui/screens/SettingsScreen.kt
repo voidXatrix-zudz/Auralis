@@ -10,7 +10,6 @@ import com.auralis.app.BuildConfig
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -219,7 +218,7 @@ fun SettingsScreen(
                                 border = BorderStroke(2.dp, if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent),
                                 shape = CircleShape,
                             )
-                            .clickable(role = Role.RadioButton) { onUpdate { it.copy(accent = name) } }
+                            .pressClickable(role = Role.RadioButton) { onUpdate { it.copy(accent = name) } }
                             .semantics { contentDescription = "$name accent" },
                     )
                 }

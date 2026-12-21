@@ -1,7 +1,6 @@
 package com.auralis.app.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralis.app.data.metadata.MetadataProviderCatalog
 import com.auralis.app.domain.model.AppSettings
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.auralisSwitchColors
 
 /**
@@ -183,7 +183,7 @@ private fun SourceRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressClickable(onClick = onClick) else Modifier)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

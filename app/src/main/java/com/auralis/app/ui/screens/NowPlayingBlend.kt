@@ -227,6 +227,7 @@ import com.auralis.ui.nowplaying.lyrics.rememberLyricClock
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.motion.pressScale
 import androidx.compose.foundation.LocalIndication
 
@@ -718,9 +719,7 @@ fun BlendNowPlayingScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .playerGlass(CircleShape)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
+                                        .pressClickable(
                                             role = Role.Button,
                                             onClick = {
                                                 lyricsChromeVisible = true
@@ -1675,7 +1674,7 @@ private fun LyricsPreviewRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 28.dp)
-            .clickable(role = Role.Button, onClick = onClick),
+            .pressClickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
@@ -1982,7 +1981,7 @@ private fun QuickToggle(
         Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .pressClickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (active) {
@@ -2012,7 +2011,7 @@ private fun BottomIcon(
     Box(
         Modifier
             .size(48.dp)
-            .clickable(role = Role.Button, onClick = onClick),
+            .pressClickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         // Selected state: a subtle pressed glass square behind the lyrics glyph only.
@@ -2214,7 +2213,7 @@ private fun QueuePanel(
                 }
                 Box {
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).clickable(role = Role.Button) { menuOpen = true },
+                        Modifier.size(38.dp).clip(CircleShape).pressClickable(role = Role.Button) { menuOpen = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -2402,7 +2401,7 @@ private fun QueuePanelRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(if (isCurrent) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
+            .pressClickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2489,7 +2488,7 @@ private fun QueuePanelRow(
             Box(
                 Modifier
                     .size(36.dp)
-                    .clickable(role = Role.Button, onClick = onRemove),
+                    .pressClickable(role = Role.Button, onClick = onRemove),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -2624,7 +2623,7 @@ private fun OutputRow(
         border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.18f)),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.pressClickable(role = Role.Button, onClick = onClick) else Modifier),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -2783,7 +2782,7 @@ private fun AddSongsDialog(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable { onAdd(item) }
+                                    .pressClickable { onAdd(item) }
                                     .padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

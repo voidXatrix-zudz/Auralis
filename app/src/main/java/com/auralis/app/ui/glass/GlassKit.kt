@@ -67,6 +67,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.components.ArtworkImage
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.motion.pressScale
 import com.auralis.app.ui.theme.GlassTokens
 import kotlin.random.Random
@@ -350,7 +351,7 @@ fun GlassIconAction(
     enabled: Boolean = true,
 ) {
     Box(
-        modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        modifier.size(48.dp).clip(CircleShape).pressClickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(22.dp))

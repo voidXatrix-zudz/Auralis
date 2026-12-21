@@ -4,7 +4,6 @@ import com.auralis.app.domain.model.ThemeStyle
 import com.auralis.app.ui.theme.LocalThemeStyle
 import com.auralis.app.ui.glass.GlassNowPlayingScreen
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -76,6 +75,7 @@ import com.auralis.app.domain.model.PlayerBackground
 import com.auralis.app.playback.PlaybackController
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.motion.playerArtworkDock
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.components.ArtistAvatar
 import com.auralis.app.ui.components.AudioInfoSheet
 import com.auralis.app.ui.components.PlayerBackgroundImage
@@ -263,7 +263,7 @@ fun NowPlayingScreen(
                     val density = LocalDensity.current
                     var dragRemainder by remember(item.id) { mutableFloatStateOf(0f) }
                     var dragTargetIndex by remember(item.id) { mutableIntStateOf(index) }
-                    Row(Modifier.fillMaxWidth().clickable { onPlayQueueItem(item) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().pressClickable { onPlayQueueItem(item) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         ArtworkImage(item, Modifier.size(48.dp))
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(item.title.ifBlank { item.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (isCurrent) colors.primary else colors.onSurface)
@@ -454,7 +454,7 @@ fun NowPlayingScreen(
                 TextButton(onClick = { queueOpen = true }) { Text("Queue · ${queue.size}") }
             }
             upNext.take(3).forEach { item ->
-                Row(Modifier.fillMaxWidth().clickable { onPlayQueueItem(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().pressClickable { onPlayQueueItem(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ArtworkImage(item, Modifier.size(48.dp))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(item.title.ifBlank { item.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -493,7 +493,7 @@ fun NowPlayingScreen(
             if (candidates.isEmpty()) Text("All library songs are already queued.")
             else LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 itemsIndexed(candidates, key = { _, item -> item.id }) { _, item ->
-                    Row(Modifier.fillMaxWidth().clickable { onAddToQueue(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().pressClickable { onAddToQueue(item) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ArtworkImage(item, Modifier.size(42.dp))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(item.title.ifBlank { item.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -595,7 +595,7 @@ private fun NowPlayingBackdrop(track: Track, artUri: Any? = null) {
 @Composable
 private fun PlayerTool(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(12.dp)).pressClickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -607,7 +607,7 @@ private fun PlayerTool(icon: ImageVector, label: String, onClick: () -> Unit) {
 private fun NormalQualityBadge(content: QualityBadgeContent, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        modifier = modifier.pressClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         color = colors.primary.copy(alpha = 0.16f),
         shape = CircleShape,
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),

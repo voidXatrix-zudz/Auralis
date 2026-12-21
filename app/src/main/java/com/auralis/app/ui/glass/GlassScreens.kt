@@ -1,7 +1,6 @@
 package com.auralis.app.ui.glass
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +79,7 @@ import com.auralis.app.ui.screens.LibraryPlaylistRow
 import com.auralis.app.ui.screens.LibrarySortOption
 import com.auralis.app.ui.screens.buildLibraryPlaylists
 import com.auralis.app.ui.screens.isLibraryEmpty
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 
 private val GlassAlbumTrackOrder = compareBy<Track> { it.discNumber ?: 0 }
@@ -328,7 +328,7 @@ fun GlassLibraryScreen(
                 item(key = "sort") {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Row(
-                            Modifier.clip(CircleShape).clickable { sortSheetOpen = true }.padding(vertical = 10.dp),
+                            Modifier.clip(CircleShape).pressClickable { sortSheetOpen = true }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Rounded.SwapVert, null, tint = LibraryPalette.TextPrimary, modifier = Modifier.size(18.dp))

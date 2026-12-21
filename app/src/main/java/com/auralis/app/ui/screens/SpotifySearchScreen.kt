@@ -3,7 +3,6 @@ package com.auralis.app.ui.screens
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -416,7 +415,7 @@ fun SpotifySearchScreen(
                                 Modifier
                                     .clip(CircleShape)
                                     .border(1.dp, SpSub, CircleShape)
-                                    .clickable {
+                                    .pressClickable {
                                         picks.clear()
                                         RecentPickStore.save(context, emptyList())
                                         onClearRecent()

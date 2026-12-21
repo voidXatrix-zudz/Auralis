@@ -1,7 +1,6 @@
 package com.auralis.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.auralis.app.data.lyrics.LyricsProviderInfo
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.glass.GlassLiquidSheet
 
 enum class LyricsProviderRowState { FETCHING, FOUND, NOT_FOUND }
@@ -79,7 +79,7 @@ fun LyricsProviderPickerSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (current) colors.primary.copy(alpha = 0.14f) else colors.surface.copy(alpha = 0.42f))
-                            .clickable(enabled = !current) { onProviderSelected(provider.id) }
+                            .pressClickable(enabled = !current) { onProviderSelected(provider.id) }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

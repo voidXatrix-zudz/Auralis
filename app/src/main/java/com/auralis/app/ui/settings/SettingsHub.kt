@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +72,7 @@ import com.auralis.app.ui.glass.GlassSearchField
 import com.auralis.app.ui.nav.Destination
 import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.LocalDockBottomInset
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LocalThemeStyle
 import com.auralis.app.ui.theme.auralisSwitchColors
@@ -189,7 +189,7 @@ fun SettingsRow(
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressClickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -286,7 +286,7 @@ internal fun <T> ChoiceDialog(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(value) }
+                            .pressClickable { onSelect(value) }
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -311,7 +311,7 @@ internal fun SettingsBackButton(onBack: () -> Unit) {
             Modifier
                 .size(48.dp)
                 .playerGlass(CircleShape)
-                .clickable(role = Role.Button, onClick = onBack),
+                .pressClickable(role = Role.Button, onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -433,7 +433,7 @@ internal fun SettingsCircleButton(icon: ImageVector, description: String, onClic
             Modifier
                 .size(48.dp)
                 .playerGlass(CircleShape)
-                .clickable(role = Role.Button, onClick = onClick),
+                .pressClickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))

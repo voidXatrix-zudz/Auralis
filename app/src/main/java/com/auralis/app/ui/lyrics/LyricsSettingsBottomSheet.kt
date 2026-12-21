@@ -78,6 +78,7 @@ import com.auralis.app.ui.glass.LocalAppBackdrop
 import com.auralis.app.ui.glass.LocalGlassConfig
 import com.auralis.app.ui.glass.auralisGlass
 import com.auralis.app.ui.screens.ArtPalette
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.AuralisMotion
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LocalThemeStyle
@@ -200,7 +201,7 @@ fun LyricsSettingsBottomSheet(
                                     color = if (isSelected) selectedBorder else glassBorder,
                                     shape = RoundedCornerShape(14.dp),
                                 )
-                                .clickable { onUpdateSettings(settings.copy(fontChoice = font)) }
+                                .pressClickable { onUpdateSettings(settings.copy(fontChoice = font)) }
                                 .padding(12.dp),
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -291,7 +292,7 @@ fun LyricsSettingsBottomSheet(
                                     color = if (isSelected) Color(col.colorArgb) else glassBorder,
                                     shape = RoundedCornerShape(12.dp),
                                 )
-                                .clickable { onUpdateSettings(settings.copy(baseColor = col)) }
+                                .pressClickable { onUpdateSettings(settings.copy(baseColor = col)) }
                                 .padding(horizontal = 10.dp, vertical = 7.dp),
                         ) {
                             Row(
@@ -346,7 +347,7 @@ fun LyricsSettingsBottomSheet(
                                     color = if (isSelected) Color(p.litColorArgb) else glassBorder,
                                     shape = RoundedCornerShape(999.dp),
                                 )
-                                .clickable { onUpdateSettings(settings.copy(palette = p)) }
+                                .pressClickable { onUpdateSettings(settings.copy(palette = p)) }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Row(
@@ -456,7 +457,7 @@ fun LyricsSettingsBottomSheet(
                         .clip(RoundedCornerShape(12.dp))
                         .background(glassSurfaceFill)
                         .border(1.dp, glassBorder, RoundedCornerShape(12.dp))
-                        .clickable { onShuffleLayout() }
+                        .pressClickable { onShuffleLayout() }
                         .padding(vertical = 11.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -494,7 +495,7 @@ fun LyricsSettingsBottomSheet(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(9.dp))
                                 .background(if (isSelected) selectedBorder else Color.Transparent)
-                                .clickable { onUpdateSettings(settings.copy(lyricsDisplayMode = mode)) }
+                                .pressClickable { onUpdateSettings(settings.copy(lyricsDisplayMode = mode)) }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -551,7 +552,7 @@ fun LyricsSettingsBottomSheet(
                                     color = if (isSelected) selectedBorder else glassBorder,
                                     shape = RoundedCornerShape(14.dp),
                                 )
-                                .clickable {
+                                .pressClickable {
                                     onUpdateSettings(settings.copy(preferredProvider = provider))
                                     onSearchAgain?.invoke()
                                 }
@@ -590,7 +591,7 @@ fun LyricsSettingsBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                            .pressClickable {
                                 onDismissRequest()
                                 onOpenOffsetControls()
                             }
@@ -607,7 +608,7 @@ fun LyricsSettingsBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable {
+                            .pressClickable {
                                 onDismissRequest()
                                 onSearchAgain()
                             }

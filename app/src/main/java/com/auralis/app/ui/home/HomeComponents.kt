@@ -39,6 +39,7 @@ import com.auralis.app.domain.model.ThemeStyle
 import com.auralis.app.ui.components.AuralisLogo
 import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.glass.rememberReduceMotion
+import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.AuralisMotion
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LocalThemeStyle
@@ -224,7 +225,7 @@ fun HomeTopBar(
                 .padding(HomeDimens.AvatarInnerPad)
                 .clip(CircleShape)
                 .background(HomeCardPalette.SurfaceAlt)
-                .clickable(role = Role.Button, onClick = onAvatarClick),
+                .pressClickable(role = Role.Button, onClick = onAvatarClick),
             contentAlignment = Alignment.Center,
         ) {
             AccountAvatar(
