@@ -134,6 +134,10 @@ import com.auralis.app.ui.glass.dockGlassMaterial
 import com.auralis.app.ui.glass.glassSurface
 import com.auralis.app.ui.glass.resolveDockGlass
 import com.auralis.app.ui.nav.Destination
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
+import com.auralis.app.ui.motion.CreamyCrossfade
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.performance.LocalDeviceConditions
 import com.auralis.app.ui.performance.LocalPerformanceMode
@@ -721,162 +725,185 @@ private fun YouTubeMusicSettingsPage(settings: AppSettings, actions: SettingsAct
                     settings.youtubeIntegration,
                 ) { on -> actions.onUpdate { it.copy(youtubeIntegration = on) } }
                 SettingsDivider()
-                when {
-                    // A stored blob that cannot be decrypted: ask for a fresh login instead of
-                    // silently claiming "Not connected".
-                    actions.youtubeReadError != null -> {
-                        SettingsRow(
-                            Icons.Rounded.Login,
-                            "Session unreadable, log in again",
-                            summary = "Stored session could not be decrypted (${actions.youtubeReadError})",
-                            onClick = actions.onYouTubeSignIn,
-                        )
-                    }
-                    // A stored cookie that YouTube rejected: keep the switch on, offer a re-login.
-                    actions.youtubeExpired -> {
-                        SettingsRow(
-                            Icons.Rounded.Login,
-                            if (actions.youtubeName.isBlank()) {
-                                "Session expired, log in again"
-                            } else {
-                                "Continue as ${actions.youtubeName}"
-                            },
-                            summary = "Session expired — last refresh " +
-                                refreshAgeText(actions.youtubeLastRefreshedAt),
-                            onClick = actions.onYouTubeSignIn,
-                        )
-                    }
-                    actions.youtubeSignedIn -> {
-                        SettingsRow(
-                            Icons.Rounded.Person,
-                            "Connected as ${actions.youtubeName.ifBlank { "YouTube Music" }}",
-                            summary = "Signed in with Google",
-                            onClick = actions.onYouTubeSignOut,
-                        ) {
-                            Text(
-                                "Disconnect",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.error,
+                val accountState = when {
+                    actions.youtubeReadError != null -> 0
+                    actions.youtubeExpired -> 1
+                    actions.youtubeSignedIn -> 2
+                    settings.youtubeIntegration -> 3
+                    else -> 4
+                }
+                CreamyAnimatedContent(targetState = accountState, label = "youtubeAccountRows") { state ->
+                    when (state) {
+                        0 -> {
+                            SettingsRow(
+                                Icons.Rounded.Login,
+                                "Session unreadable, log in again",
+                                summary = "Stored session could not be decrypted (${actions.youtubeReadError})",
+                                onClick = actions.onYouTubeSignIn,
                             )
                         }
-                        SettingsDivider()
-                        SettingsRow(
-                            Icons.Rounded.SwapHoriz,
-                            "Use a different account",
-                            summary = "Signs out on this device and opens the Google chooser",
-                            onClick = actions.onYouTubeDifferentAccount,
-                        )
-                    }
-                    settings.youtubeIntegration -> {
-                        SettingsRow(
-                            Icons.Rounded.Login,
-                            "Log in to YouTube Music",
-                            summary = "Connects your YouTube Music account",
-                            onClick = actions.onYouTubeSignIn,
-                        )
-                    }
-                    else -> {
-                        SettingsRow(
-                            Icons.Rounded.Login,
-                            "Sign in with Google",
-                            summary = "Turn on YouTube Music integration to connect",
-                            onClick = null,
-                        )
+                        1 -> {
+                            SettingsRow(
+                                Icons.Rounded.Login,
+                                if (actions.youtubeName.isBlank()) {
+                                    "Session expired, log in again"
+                                } else {
+                                    "Continue as ${actions.youtubeName}"
+                                },
+                                summary = "Session expired — last refresh " +
+                                    refreshAgeText(actions.youtubeLastRefreshedAt),
+                                onClick = actions.onYouTubeSignIn,
+                            )
+                        }
+                        2 -> {
+                            SettingsRow(
+                                Icons.Rounded.Person,
+                                "Connected as ${actions.youtubeName.ifBlank { "YouTube Music" }}",
+                                summary = "Signed in with Google",
+                                onClick = actions.onYouTubeSignOut,
+                            ) {
+                                Text(
+                                    "Disconnect",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            SettingsDivider()
+                            SettingsRow(
+                                Icons.Rounded.SwapHoriz,
+                                "Use a different account",
+                                summary = "Signs out on this device and opens the Google chooser",
+                                onClick = actions.onYouTubeDifferentAccount,
+                            )
+                        }
+                        3 -> {
+                            SettingsRow(
+                                Icons.Rounded.Login,
+                                "Log in to YouTube Music",
+                                summary = "Connects your YouTube Music account",
+                                onClick = actions.onYouTubeSignIn,
+                            )
+                        }
+                        else -> {
+                            SettingsRow(
+                                Icons.Rounded.Login,
+                                "Sign in with Google",
+                                summary = "Turn on YouTube Music integration to connect",
+                                onClick = null,
+                            )
+                        }
                     }
                 }
             }
         }
         if (settings.youtubeIntegration) {
-            item { SettingsSectionLabel("Home") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Home") } }
             item {
-                SettingsGroupCard {
-                    SettingsSwitchRow(
-                        Icons.Rounded.Insights,
-                        "Personalized Home",
-                        "Show your own YouTube Music recommendations on Home",
-                        settings.personalizedHome,
-                    ) { on -> actions.onUpdate { it.copy(personalizedHome = on) } }
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            Icons.Rounded.Insights,
+                            "Personalized Home",
+                            "Show your own YouTube Music recommendations on Home",
+                            settings.personalizedHome,
+                        ) { on -> actions.onUpdate { it.copy(personalizedHome = on) } }
+                    }
                 }
             }
-            item { SettingsSectionLabel("Library filter") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Library filter") } }
             item {
-                SettingsGroupCard {
-                    SettingsSwitchRow(
-                        Icons.Rounded.MusicNote,
-                        "Songs only (strict)",
-                        "Hide music videos, uploads, podcasts and long mixes",
-                        settings.youtubeSongsOnly,
-                    ) { on -> actions.onUpdate { it.copy(youtubeSongsOnly = on) } }
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            Icons.Rounded.MusicNote,
+                            "Songs only (strict)",
+                            "Hide music videos, uploads, podcasts and long mixes",
+                            settings.youtubeSongsOnly,
+                        ) { on -> actions.onUpdate { it.copy(youtubeSongsOnly = on) } }
+                    }
                 }
             }
         }
         if (actions.youtubeSignedIn) {
-            item { SettingsSectionLabel("Sync to YouTube") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Sync to YouTube") } }
             item {
-                SettingsGroupCard {
-                    SettingsSwitchRow(Icons.Rounded.History, "Sync my listening to YouTube Music", "Report plays to your account", settings.youtubeSyncHistory) { on -> actions.onUpdate { it.copy(youtubeSyncHistory = on) } }
-                    SettingsDivider()
-                    SettingsRow(
-                        Icons.Rounded.Sync,
-                        "History sync",
-                        summary = historySyncStatus(actions.playbackReporting),
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(Icons.Rounded.Favorite, "Sync liked songs", "Mirror likes to your account", settings.youtubeSyncLikes) { on -> actions.onUpdate { it.copy(youtubeSyncLikes = on) } }
-                    SettingsDivider()
-                    SettingsSwitchRow(Icons.Rounded.PlaylistPlay, "Sync playlists", "Mirror local playlists to your account", settings.youtubeSyncPlaylists) { on -> actions.onUpdate { it.copy(youtubeSyncPlaylists = on) } }
-                }
-            }
-            item { SettingsSectionLabel("Account and sync") }
-            item {
-                SettingsGroupCard {
-                    SettingsSwitchRow(
-                        Icons.Rounded.Sync,
-                        "Live sync",
-                        "Keep liked songs and playlists up to date automatically",
-                        actions.liveSyncEnabled,
-                    ) { on -> actions.onToggleLiveSync(on) }
-                    if (actions.liveSyncEnabled) {
-                        SettingsDivider()
-                        val status = liveSyncStatus(actions.liveSyncState, actions.liveSyncLastSyncedAt)
-                        SettingsRow(
-                            Icons.Rounded.Insights,
-                            "Last synced",
-                            summary = status,
-                        )
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        SettingsSwitchRow(Icons.Rounded.History, "Sync my listening to YouTube Music", "Report plays to your account", settings.youtubeSyncHistory) { on -> actions.onUpdate { it.copy(youtubeSyncHistory = on) } }
                         SettingsDivider()
                         SettingsRow(
-                            Icons.Rounded.Refresh,
-                            "Sync now",
-                            summary = "Check likes and playlists immediately",
-                            onClick = actions.onSyncLiveNow,
+                            Icons.Rounded.Sync,
+                            "History sync",
+                            summary = historySyncStatus(actions.playbackReporting),
                         )
+                        SettingsDivider()
+                        SettingsSwitchRow(Icons.Rounded.Favorite, "Sync liked songs", "Mirror likes to your account", settings.youtubeSyncLikes) { on -> actions.onUpdate { it.copy(youtubeSyncLikes = on) } }
+                        SettingsDivider()
+                        SettingsSwitchRow(Icons.Rounded.PlaylistPlay, "Sync playlists", "Mirror local playlists to your account", settings.youtubeSyncPlaylists) { on -> actions.onUpdate { it.copy(youtubeSyncPlaylists = on) } }
                     }
                 }
             }
-            item { SettingsSectionLabel("Diagnostics") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Account and sync") } }
             item {
-                SettingsGroupCard {
-                    SettingsRow(
-                        Icons.Rounded.Wifi,
-                        "Test YouTube connection",
-                        summary = if (actions.youTubeTestRunning) {
-                            "Checking account, playlists and liked songs..."
-                        } else {
-                            "Checks account, playlists and liked songs in order"
-                        },
-                        onClick = if (actions.youTubeTestRunning) null else actions.onYouTubeTest,
-                    )
-                    if (actions.youTubeTestLines.isNotEmpty()) {
-                        SettingsDivider()
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            actions.youTubeTestLines.forEach { line ->
-                                Text(
-                                    line,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            Icons.Rounded.Sync,
+                            "Live sync",
+                            "Keep liked songs and playlists up to date automatically",
+                            actions.liveSyncEnabled,
+                        ) { on -> actions.onToggleLiveSync(on) }
+                        CreamyAnimatedVisibility(visible = actions.liveSyncEnabled, label = "liveSyncRows") {
+                            Column {
+                                SettingsDivider()
+                                val status = liveSyncStatus(actions.liveSyncState, actions.liveSyncLastSyncedAt)
+                                SettingsRow(
+                                    Icons.Rounded.Insights,
+                                    "Last synced",
+                                    summary = status,
                                 )
+                                SettingsDivider()
+                                SettingsRow(
+                                    Icons.Rounded.Refresh,
+                                    "Sync now",
+                                    summary = "Check likes and playlists immediately",
+                                    onClick = actions.onSyncLiveNow,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Diagnostics") } }
+            item {
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        SettingsRow(
+                            Icons.Rounded.Wifi,
+                            "Test YouTube connection",
+                            summary = if (actions.youTubeTestRunning) {
+                                "Checking account, playlists and liked songs..."
+                            } else {
+                                "Checks account, playlists and liked songs in order"
+                            },
+                            onClick = if (actions.youTubeTestRunning) null else actions.onYouTubeTest,
+                        )
+                        CreamyAnimatedVisibility(
+                            visible = actions.youTubeTestLines.isNotEmpty(),
+                            label = "youtubeTestLines",
+                        ) {
+                            Column {
+                                SettingsDivider()
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    actions.youTubeTestLines.forEach { line ->
+                                        Text(
+                                            line,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -920,27 +947,31 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
         // Glass is a fixed dark treatment: the light/dark mode chips and the accent palette only
         // apply to the Normal theme, so they are hidden here while Glass is selected.
         if (!isGlass) {
-            item { SettingsSectionLabel("Mode") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Mode") } }
             item {
-                SettingsGroupCard {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(selected = settings.theme == mode, onClick = { actions.onUpdate { it.copy(theme = mode) } }, label = { Text(label(mode.name)) }, shape = CircleShape)
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(selected = settings.theme == mode, onClick = { actions.onUpdate { it.copy(theme = mode) } }, label = { Text(label(mode.name)) }, shape = CircleShape)
+                            }
                         }
                     }
                 }
             }
-            item { SettingsSectionLabel("Accent") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Accent") } }
             item {
-                SettingsGroupCard {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Accents.all.forEach { (name, color) ->
-                            val selected = settings.accent == name
-                            Box(
-                                Modifier.size(40.dp).clip(CircleShape).background(color)
-                                    .border(2.dp, if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent, CircleShape)
-                                    .pressClickable { actions.onUpdate { it.copy(accent = name) } },
-                            )
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Accents.all.forEach { (name, color) ->
+                                val selected = settings.accent == name
+                                Box(
+                                    Modifier.size(40.dp).clip(CircleShape).background(color)
+                                        .border(2.dp, if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent, CircleShape)
+                                        .pressClickable { actions.onUpdate { it.copy(accent = name) } },
+                                )
+                            }
                         }
                     }
                 }
@@ -949,50 +980,54 @@ private fun AppearanceSettingsPage(settings: AppSettings, actions: SettingsActio
         item { SettingsSectionLabel("Player background") }
         item { SettingsGroupCard { Box(Modifier.padding(12.dp)) { PlayerBackgroundSelector(selected = settings.playerBackground, onSelect = { option -> actions.onUpdate { it.copy(playerBackground = option) } }) } } }
         if (isGlass) {
-            item { SettingsSectionLabel("Glass") }
+            item { Box(Modifier.creamyItemReveal()) { SettingsSectionLabel("Glass") } }
             item {
-                SettingsGroupCard {
-                    SliderSetting(
-                        "Dock transparency",
-                        "${liveConfig.dockTransparency}%",
-                        liveConfig.dockTransparency / 100f,
-                        0f..1f,
-                        0,
-                        onChangeFinished = {
-                            sliderDragging = false
-                            actions.onDockTransparencyChange(liveConfig.dockTransparency)
-                        },
-                    ) { v ->
-                        sliderDragging = true
-                        actions.onPreviewDockTransparency(percent(v))
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    SettingsGroupCard {
+                        SliderSetting(
+                            "Dock transparency",
+                            "${liveConfig.dockTransparency}%",
+                            liveConfig.dockTransparency / 100f,
+                            0f..1f,
+                            0,
+                            onChangeFinished = {
+                                sliderDragging = false
+                                actions.onDockTransparencyChange(liveConfig.dockTransparency)
+                            },
+                        ) { v ->
+                            sliderDragging = true
+                            actions.onPreviewDockTransparency(percent(v))
+                        }
+                        SettingsDivider()
+                        SliderSetting(
+                            "Glass clarity",
+                            "${liveConfig.glassClarity}%",
+                            liveConfig.glassClarity / 100f,
+                            0f..1f,
+                            0,
+                            onChangeFinished = {
+                                sliderDragging = false
+                                actions.onGlassClarityChange(liveConfig.glassClarity)
+                            },
+                        ) { v ->
+                            sliderDragging = true
+                            actions.onPreviewGlassClarity(percent(v))
+                        }
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            Icons.Rounded.AutoAwesome,
+                            "Glass outlines",
+                            "1dp specular hairline around glass surfaces",
+                            liveConfig.outlinesEnabled,
+                        ) { on -> actions.onGlassOutlinesChange(on) }
                     }
-                    SettingsDivider()
-                    SliderSetting(
-                        "Glass clarity",
-                        "${liveConfig.glassClarity}%",
-                        liveConfig.glassClarity / 100f,
-                        0f..1f,
-                        0,
-                        onChangeFinished = {
-                            sliderDragging = false
-                            actions.onGlassClarityChange(liveConfig.glassClarity)
-                        },
-                    ) { v ->
-                        sliderDragging = true
-                        actions.onPreviewGlassClarity(percent(v))
-                    }
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        Icons.Rounded.AutoAwesome,
-                        "Glass outlines",
-                        "1dp specular hairline around glass surfaces",
-                        liveConfig.outlinesEnabled,
-                    ) { on -> actions.onGlassOutlinesChange(on) }
                 }
             }
             if (BuildConfig.DEBUG) {
                 item {
-                    GlassDebugPanel(dock = previewDock, backdrop = previewBackdrop)
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                        GlassDebugPanel(dock = previewDock, backdrop = previewBackdrop)
+                    }
                 }
             }
         }
@@ -1057,17 +1092,20 @@ private fun GlassDebugPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(
-                if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                if (open) "Collapse" else "Expand",
-            )
+            CreamyCrossfade(targetState = open, label = "glassDebugChevron") { expanded ->
+                Icon(
+                    if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    if (expanded) "Collapse" else "Expand",
+                )
+            }
         }
-        if (open) {
-            SettingsDivider()
-            Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+        CreamyAnimatedVisibility(visible = open, label = "glassDebugDetails") {
+            Column {
+                SettingsDivider()
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                 DebugLine(
                     "sdk ${Build.VERSION.SDK_INT} · mode ${mode.name.lowercase()} · " +
                         "tier ${profile.tier.name.lowercase()}",
@@ -1095,6 +1133,7 @@ private fun GlassDebugPanel(
                 // missing blur is platform-side, not the modifier wiring.
                 val layerSize = backdrop.graphicsLayer.size
                 DebugLine("backdrop layer ${layerSize.width}×${layerSize.height}")
+                }
             }
         }
     }
@@ -1400,21 +1439,28 @@ private fun AppSettingsPage(settings: AppSettings, actions: SettingsActions, onB
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Text(
-                            updateSummary(settings, actions),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (actions.updateAvailableVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        CreamyAnimatedContent(
+                            targetState = updateSummary(settings, actions),
+                            label = "updateSummaryText",
+                        ) { summaryText ->
+                            Text(
+                                summaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (actions.updateAvailableVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     IconButton(onClick = actions.onCheckForUpdates, enabled = !actions.updateChecking) {
-                        if (actions.updateChecking) {
-                            androidx.compose.material3.CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        } else {
-                            Icon(Icons.Rounded.Refresh, "Check for updates", tint = MaterialTheme.colorScheme.primary)
+                        CreamyCrossfade(targetState = actions.updateChecking, label = "updateCheckingIcon") { checking ->
+                            if (checking) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Refresh, "Check for updates", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -1441,8 +1487,8 @@ private fun AppTextRow(title: String, summary: String?, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        if (!summary.isNullOrBlank()) {
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CreamyAnimatedVisibility(visible = !summary.isNullOrBlank(), label = "appTextRowSummary") {
+            Text(summary.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

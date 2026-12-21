@@ -3,10 +3,12 @@ package com.auralis.app.ui.theme
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntSize
 
 /**
  * The one place AURALIS motion is defined.
@@ -47,6 +49,9 @@ object AuralisMotion {
 
     /** Slow, soft settle. Cards, sheets and other large surfaces. Critically damped: no overshoot. */
     val springSoft: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 230f)
+
+    /** [springSoft] expressed for size animations, which are specified over [IntSize]. */
+    val springSoftSize: FiniteAnimationSpec<IntSize> = spring(dampingRatio = 1f, stiffness = 230f)
 
     /** Everyday spatial motion. A small overshoot, so it feels alive rather than mechanical. */
     val springMedium: AnimationSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 360f)

@@ -72,6 +72,7 @@ import com.auralis.app.ui.glass.GlassSearchField
 import com.auralis.app.ui.nav.Destination
 import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.LocalDockBottomInset
+import com.auralis.app.ui.motion.CreamyAnimatedContent
 import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LocalThemeStyle
@@ -200,14 +201,16 @@ fun SettingsRow(
                 style = if (emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            if (!summary.isNullOrBlank()) {
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = if (emphasis) 2 else Int.MAX_VALUE,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            CreamyAnimatedContent(targetState = summary, label = "settingsRowSummary") { text ->
+                if (!text.isNullOrBlank()) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (emphasis) 2 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         if (trailing != null) {
@@ -246,7 +249,9 @@ fun SettingsValueRow(
     onClick: () -> Unit,
 ) {
     SettingsRow(icon, title, summary = summary, onClick = onClick, emphasis = emphasis) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CreamyAnimatedContent(targetState = value, label = "settingsRowValue") { text ->
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.size(6.dp))
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }

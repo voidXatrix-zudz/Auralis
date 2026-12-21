@@ -56,6 +56,9 @@ import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.ArtistAvatar
 import com.auralis.app.ui.components.LiveDot
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 import androidx.compose.foundation.layout.Box
 
@@ -364,7 +367,7 @@ fun LibraryScreen(
             }
         }
 
-        if (searchOpen) {
+        CreamyAnimatedVisibility(visible = searchOpen, label = "librarySearch") {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -442,9 +445,11 @@ fun LibraryScreen(
                 ) {
                     if (firstLoad) {
                         item {
-                            LinearProgressIndicator(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                            )
+                            Box(Modifier.creamyItemReveal()) {
+                                LinearProgressIndicator(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                     if (showTiles) {
@@ -477,24 +482,26 @@ fun LibraryScreen(
                     // otherwise the user sees "No playlists yet" and believes their data is gone.
                     if (youtubeLibraryError != null) {
                         item {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    youtubeLibraryError,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = onRetryYouTubeLibrary) { Text("Retry") }
+                            Box(Modifier.creamyItemReveal()) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        youtubeLibraryError,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = onRetryYouTubeLibrary) { Text("Retry") }
+                                }
                             }
                         }
                     }
 
                     if (playlistRows.isEmpty() && !showTiles && youtubeLibraryError == null) {
                         item {
-                            Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth().creamyItemReveal().padding(36.dp), contentAlignment = Alignment.Center) {
                                 Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -624,7 +631,9 @@ private fun LibraryTileRow(
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(tile.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tile.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                CreamyAnimatedContent(targetState = tile.subtitle, label = "libraryTileSubtitle") { subtitle ->
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 if (tile.type == LibraryTileType.LIKED) {
                     Spacer(Modifier.size(6.dp))
                     LiveDot(liveState, livePulse)
@@ -646,7 +655,9 @@ private fun LibraryTileCard(
         LibraryTileArt(tile.type, Modifier.fillMaxWidth().aspectRatio(1f))
         Text(tile.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tile.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            CreamyAnimatedContent(targetState = tile.subtitle, label = "libraryTileSubtitle") { subtitle ->
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (tile.type == LibraryTileType.LIKED) {
                 Spacer(Modifier.size(6.dp))
                 LiveDot(liveState, livePulse)

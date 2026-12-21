@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auralis.app.R
+import com.auralis.app.ui.motion.CreamyAnimatedContent
 
 /** Loading placeholders shaped like the real layout. */
 @Composable
@@ -209,28 +210,30 @@ fun HomeConnectCard(
             .fillMaxWidth()
             .padding(horizontal = HomeDimens.ScreenPadding, vertical = HomeDimens.StateVerticalPad),
     ) {
-        Column(Modifier.padding(HomeDimens.StateCardInner)) {
-            Text(
-                stringResource(if (expired) R.string.home_reconnect_title else R.string.home_connect_title),
-                color = style.text,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                stringResource(R.string.home_connect_body),
-                color = style.textDim,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = HomeDimens.ConnectBodyTop),
-            )
-            Button(
-                onClick = onConnect,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = style.accent,
-                    contentColor = HomeCardPalette.Canvas,
-                ),
-                modifier = Modifier.padding(top = HomeDimens.ConnectActionTop),
-            ) {
-                Text(stringResource(if (expired) R.string.home_reconnect_action else R.string.home_connect_action))
+        CreamyAnimatedContent(targetState = expired, label = "homeConnectCopy") { isExpired ->
+            Column(Modifier.padding(HomeDimens.StateCardInner)) {
+                Text(
+                    stringResource(if (isExpired) R.string.home_reconnect_title else R.string.home_connect_title),
+                    color = style.text,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(R.string.home_connect_body),
+                    color = style.textDim,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = HomeDimens.ConnectBodyTop),
+                )
+                Button(
+                    onClick = onConnect,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = style.accent,
+                        contentColor = HomeCardPalette.Canvas,
+                    ),
+                    modifier = Modifier.padding(top = HomeDimens.ConnectActionTop),
+                ) {
+                    Text(stringResource(if (isExpired) R.string.home_reconnect_action else R.string.home_connect_action))
+                }
             }
         }
     }
@@ -275,6 +278,13 @@ fun HomeEmptyLibrary(
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
+        val actionLabel = stringResource(
+            when {
+                noFolder -> R.string.home_choose_folder
+                scanning -> R.string.home_scanning
+                else -> R.string.home_scan
+            },
+        )
         Button(
             onClick = if (noFolder) onOpenSettings else onScan,
             enabled = !scanning,
@@ -284,15 +294,9 @@ fun HomeEmptyLibrary(
                 contentColor = HomeCardPalette.Canvas,
             ),
         ) {
-            Text(
-                stringResource(
-                    when {
-                        noFolder -> R.string.home_choose_folder
-                        scanning -> R.string.home_scanning
-                        else -> R.string.home_scan
-                    },
-                ),
-            )
+            CreamyAnimatedContent(targetState = actionLabel, label = "homeEmptyAction") { text ->
+                Text(text)
+            }
         }
         OutlinedButton(
             onClick = onAddMusic,

@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralis.app.data.youtube.LiveSyncState
 import com.auralis.app.domain.model.ThemeStyle
+import com.auralis.app.ui.motion.CreamyAnimatedContent
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LocalThemeStyle
 
@@ -34,15 +35,7 @@ fun LiveDot(
     modifier: Modifier = Modifier,
 ) {
     if (state == LiveSyncState.Disabled) return
-    if (state == LiveSyncState.AuthExpired) {
-        Text(
-            text = "Reconnect",
-            modifier = modifier,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-            color = MaterialTheme.colorScheme.error,
-        )
-        return
-    }
+    val reconnect = state == LiveSyncState.AuthExpired
     val isGlass = LocalThemeStyle.current == ThemeStyle.GLASSMORPHIC
     val live = state == LiveSyncState.Live
     val base = if (isGlass) GlassTokens.Cream else MaterialTheme.colorScheme.primary
@@ -55,14 +48,24 @@ fun LiveDot(
             scale.animateTo(1f, animationSpec = tween(durationMillis = 220))
         }
     }
-    Box(
-        modifier
-            .size(8.dp)
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }
-            .clip(CircleShape)
-            .background(color),
-    )
+    CreamyAnimatedContent(targetState = reconnect, modifier = modifier, label = "liveDotState") { expired ->
+        if (expired) {
+            Text(
+                text = "Reconnect",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                    }
+                    .clip(CircleShape)
+                    .background(color),
+            )
+        }
+    }
 }

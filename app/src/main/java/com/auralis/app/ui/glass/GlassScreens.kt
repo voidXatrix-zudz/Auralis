@@ -79,6 +79,9 @@ import com.auralis.app.ui.screens.LibraryPlaylistRow
 import com.auralis.app.ui.screens.LibrarySortOption
 import com.auralis.app.ui.screens.buildLibraryPlaylists
 import com.auralis.app.ui.screens.isLibraryEmpty
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
+import com.auralis.app.ui.motion.CreamyCrossfade
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 
@@ -288,29 +291,48 @@ fun GlassLibraryScreen(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlassIconAction(Icons.Rounded.ArrowBack, "Back to library", { section = null })
                     Text(glassSectionTitle(requireNotNull(section) { "No active library section" }), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    if (section == GlassLibrarySection.LIKED) {
-                        Spacer(Modifier.size(8.dp))
-                        LiveDot(liveSyncState, liveSyncPulse)
+                    CreamyAnimatedVisibility(visible = section == GlassLibrarySection.LIKED, label = "glassSectionLive") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.size(8.dp))
+                            LiveDot(liveSyncState, liveSyncPulse)
+                        }
                     }
                     Spacer(Modifier.weight(1f))
-                    if (section == GlassLibrarySection.LIKED && youtubeEnabled) GlassGhostButton("Refresh", onRefreshYouTubeLibrary)
+                    CreamyAnimatedVisibility(visible = section == GlassLibrarySection.LIKED && youtubeEnabled, label = "glassSectionRefresh") {
+                        GlassGhostButton("Refresh", onRefreshYouTubeLibrary)
+                    }
                 }
                 when (section) {
-                    GlassLibrarySection.LIKED ->
-                        if (likedMerged.isEmpty()) GlassEmptyState("No liked songs yet", "Heart a song to see it here.", Modifier.weight(1f))
-                        else GlassTrackRows(likedMerged, favorites, currentId, likedOnPlay, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext, youtubeResolvingId)
-                    GlassLibrarySection.LOCAL ->
-                        if (localSongs.isEmpty()) GlassEmptyState(
+                    GlassLibrarySection.LIKED -> CreamyCrossfade(
+                        targetState = likedMerged.isEmpty(),
+                        modifier = Modifier.weight(1f),
+                        label = "glassLikedState",
+                    ) { empty ->
+                        if (empty) GlassEmptyState("No liked songs yet", "Heart a song to see it here.", Modifier.fillMaxSize())
+                        else GlassTrackRows(likedMerged, favorites, currentId, likedOnPlay, onFavorite, playlists, onAddToPlaylist, Modifier.fillMaxSize(), onQueue, onPlayNext, youtubeResolvingId)
+                    }
+                    GlassLibrarySection.LOCAL -> CreamyCrossfade(
+                        targetState = localSongs.isEmpty(),
+                        modifier = Modifier.weight(1f),
+                        label = "glassLocalState",
+                    ) { empty ->
+                        if (empty) GlassEmptyState(
                             if (hasAudioPermission) "No local songs" else "Local files need access",
                             if (hasAudioPermission) "Add a folder or scan this device." else "Allow access to show songs stored on this device.",
-                            Modifier.weight(1f),
+                            Modifier.fillMaxSize(),
                         ) {
                             if (!hasAudioPermission) GlassPrimaryButton("Allow access", onRequestAudioPermission, icon = Icons.Rounded.FolderOpen)
                         }
-                        else GlassTrackRows(localSongs, favorites, currentId, onPlayLocal, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext)
-                    GlassLibrarySection.DOWNLOADED ->
-                        if (downloads.isEmpty()) GlassEmptyState("No downloads yet", "Use \"Download\" on a YouTube song.", Modifier.weight(1f))
-                        else GlassTrackRows(downloads, favorites, currentId, onPlayDownloaded, onFavorite, playlists, onAddToPlaylist, Modifier.weight(1f), onQueue, onPlayNext)
+                        else GlassTrackRows(localSongs, favorites, currentId, onPlayLocal, onFavorite, playlists, onAddToPlaylist, Modifier.fillMaxSize(), onQueue, onPlayNext)
+                    }
+                    GlassLibrarySection.DOWNLOADED -> CreamyCrossfade(
+                        targetState = downloads.isEmpty(),
+                        modifier = Modifier.weight(1f),
+                        label = "glassDownloadedState",
+                    ) { empty ->
+                        if (empty) GlassEmptyState("No downloads yet", "Use \"Download\" on a YouTube song.", Modifier.fillMaxSize())
+                        else GlassTrackRows(downloads, favorites, currentId, onPlayDownloaded, onFavorite, playlists, onAddToPlaylist, Modifier.fillMaxSize(), onQueue, onPlayNext)
+                    }
                     else -> Unit
                 }
             }
@@ -322,7 +344,9 @@ fun GlassLibraryScreen(
                 item(key = "title") { GlassLibraryTitle() }
                 if (searchOpen) {
                     item(key = "search") {
-                        GlassSearchField(query, { query = it }, "Search your library", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                        Box(Modifier.creamyItemReveal()) {
+                            GlassSearchField(query, { query = it }, "Search your library", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                        }
                     }
                 }
                 item(key = "sort") {
@@ -376,7 +400,9 @@ fun GlassLibraryScreen(
                             (youtubeActive && youtubeLibraryLoading && youtubePlaylists.isEmpty())
                         if (glassFirstLoad) {
                             item(key = "loading") {
-                                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+                                Box(Modifier.creamyItemReveal()) {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+                                }
                             }
                         }
                         if (showTiles) {
@@ -422,24 +448,28 @@ fun GlassLibraryScreen(
                         }
                         if (youtubeLibraryError != null) {
                             item(key = "error") {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        youtubeLibraryError,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    TextButton(onClick = onRetryYouTubeLibrary) { Text("Retry") }
+                                Box(Modifier.creamyItemReveal()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            youtubeLibraryError,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(onClick = onRetryYouTubeLibrary) { Text("Retry") }
+                                    }
                                 }
                             }
                         }
                         if (playlistRows.isEmpty() && !showTiles && youtubeLibraryError == null) {
                             item(key = "none") {
-                                Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
-                                    Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Box(Modifier.creamyItemReveal()) {
+                                    Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                                        Text("No playlists yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -474,7 +504,9 @@ fun GlassLibraryScreen(
                             }
                         }
                         if (showTiles && followedShown.isNotEmpty()) {
-                            item(key = "followed-heading") { LibrarySectionHeading("Followed artists") }
+                            item(key = "followed-heading") {
+                                Box(Modifier.creamyItemReveal()) { LibrarySectionHeading("Followed artists") }
+                            }
                             items(followedShown, key = { "artist:" + (it.browseId ?: it.name) }) { artist -> LibraryArtistRow(artist) }
                         }
                     }

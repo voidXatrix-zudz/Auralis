@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.ArtistAvatar
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
 import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.motion.pressScale
 import com.auralis.app.ui.screens.LibrarySortOption
@@ -212,13 +214,15 @@ fun LibraryFlatRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LibraryPalette.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                CreamyAnimatedContent(targetState = subtitle, label = "libraryRowSubtitle") { text ->
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LibraryPalette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (subtitleTrailing != null) {
                     Spacer(Modifier.width(6.dp))
                     subtitleTrailing()
@@ -265,13 +269,15 @@ fun LibraryGridCell(
             overflow = TextOverflow.Ellipsis,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = LibraryPalette.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            CreamyAnimatedContent(targetState = subtitle, label = "libraryCellSubtitle") { text ->
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LibraryPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (subtitleTrailing != null) {
                 Spacer(Modifier.width(6.dp))
                 subtitleTrailing()
@@ -397,6 +403,8 @@ private fun SheetRow(label: String, active: Boolean, onClick: () -> Unit) {
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             color = if (active) LibraryPalette.Accent else LibraryPalette.TextPrimary,
         )
-        if (active) Icon(Icons.Rounded.Check, null, tint = LibraryPalette.Accent, modifier = Modifier.size(20.dp))
+        CreamyAnimatedVisibility(visible = active, label = "sheetCheck") {
+            Icon(Icons.Rounded.Check, null, tint = LibraryPalette.Accent, modifier = Modifier.size(20.dp))
+        }
     }
 }

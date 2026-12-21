@@ -33,6 +33,7 @@ import com.auralis.app.domain.model.MusicSource
 import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.components.LocalDockBottomInset
 import com.auralis.app.ui.glass.rememberReduceMotion
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.screens.LibraryPlaylistRow
 import com.auralis.app.ui.theme.AuralisMotion
 
@@ -57,12 +58,14 @@ fun HomeRowBlock(
         when (row) {
             is HomeRowUi.TopPicks -> CardRow {
                 items(row.picks, key = { it.key }) { pick ->
-                    Box(Modifier.animateItem()) {
+                    Box(Modifier.creamyItemReveal()) {
                         TopPickCard(pick, style, onClick = pick.onClick)
                     }
                 }
                 if (row.hasMore) {
-                    item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
+                    item(key = "more") {
+                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                    }
                 }
             }
 
@@ -85,34 +88,40 @@ fun HomeRowBlock(
 
             is HomeRowUi.Videos -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    Box(Modifier.animateItem()) {
+                    Box(Modifier.creamyItemReveal()) {
                         VideoCard(card, style, onClick = { onOpenCard(card) })
                     }
                 }
                 if (row.hasMore) {
-                    item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
+                    item(key = "more") {
+                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                    }
                 }
             }
 
             is HomeRowUi.SquareCards -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    Box(Modifier.animateItem()) {
+                    Box(Modifier.creamyItemReveal()) {
                         SquareArtCard(card, style, onClick = { onOpenCard(card) })
                     }
                 }
                 if (row.hasMore) {
-                    item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
+                    item(key = "more") {
+                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                    }
                 }
             }
 
             is HomeRowUi.Artists -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    Box(Modifier.animateItem()) {
+                    Box(Modifier.creamyItemReveal()) {
                         HomeArtistCard(card, style, onClick = { onOpenCard(card) })
                     }
                 }
                 if (row.hasMore) {
-                    item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
+                    item(key = "more") {
+                        Box(Modifier.creamyItemReveal()) { HomeMoreCard(style, onClick = onLoadMore) }
+                    }
                 }
             }
         }
@@ -268,14 +277,16 @@ fun LocalHomeFeed(
             }
             if (tracks.isEmpty() || rows.isEmpty()) {
                 item(key = "empty") {
-                    HomeEmptyLibrary(
-                        noFolder = sources.isEmpty(),
-                        scanning = scanning,
-                        style = style,
-                        onAddMusic = onAddMusic,
-                        onScan = onScan,
-                        onOpenSettings = onOpenSettings,
-                    )
+                    Box(Modifier.creamyItemReveal()) {
+                        HomeEmptyLibrary(
+                            noFolder = sources.isEmpty(),
+                            scanning = scanning,
+                            style = style,
+                            onAddMusic = onAddMusic,
+                            onScan = onScan,
+                            onOpenSettings = onOpenSettings,
+                        )
+                    }
                 }
             } else {
                 rows.forEachIndexed { index, row ->

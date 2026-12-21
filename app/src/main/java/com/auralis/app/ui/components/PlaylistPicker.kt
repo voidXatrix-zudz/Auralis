@@ -27,6 +27,8 @@ import com.auralis.app.data.db.PlaylistEntity
 import com.auralis.app.data.youtube.YtPlaylist
 import com.auralis.app.data.youtube.normalizePlaylistBrowseId
 import com.auralis.app.domain.model.Track
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
 import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.glass.GlassMaterialAlertDialog
 
@@ -120,42 +122,47 @@ fun PlaylistPickerDialog(
         title = { Text("Add to playlist") },
         text = {
             Column {
-                if (rows.isEmpty()) {
-                    Text(
-                        text = "No playlists yet. Create one in the Library.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 340.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        rows.forEach { row ->
-                            val accountOnly = row.localPlaylistId == null
-                            PlaylistPickRowItem(
-                                row = row,
-                                enabled = !accountOnly || track.isRemote,
-                                onClick = {
-                                    when {
-                                        row.localPlaylistId != null -> onPickLocal(row.localPlaylistId)
-                                        row.accountPlaylist != null -> onPickAccount(row.accountPlaylist)
-                                    }
-                                    onDismiss()
-                                },
-                            )
+                CreamyAnimatedContent(targetState = rows.isEmpty(), label = "playlistPickerContent") { empty ->
+                    if (empty) {
+                        Text(
+                            text = "No playlists yet. Create one in the Library.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            rows.forEach { row ->
+                                val accountOnly = row.localPlaylistId == null
+                                PlaylistPickRowItem(
+                                    row = row,
+                                    enabled = !accountOnly || track.isRemote,
+                                    onClick = {
+                                        when {
+                                            row.localPlaylistId != null -> onPickLocal(row.localPlaylistId)
+                                            row.accountPlaylist != null -> onPickAccount(row.accountPlaylist)
+                                        }
+                                        onDismiss()
+                                    },
+                                )
+                            }
                         }
                     }
-                    if (!track.isRemote && hasAccountRows) {
-                        Text(
-                            text = "Account playlists accept YouTube songs only.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
+                }
+                CreamyAnimatedVisibility(
+                    visible = !track.isRemote && hasAccountRows,
+                    label = "playlistPickerAccountNote",
+                ) {
+                    Text(
+                        text = "Account playlists accept YouTube songs only.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
                 }
             }
         },

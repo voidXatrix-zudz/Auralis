@@ -98,6 +98,9 @@ import com.auralis.app.ui.components.PlayerBackgroundSelector
 import com.auralis.app.ui.performance.LocalPerformanceProfile
 import com.auralis.app.ui.performance.LocalPerformanceReason
 import com.auralis.app.ui.performance.VisualPerformanceTier
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 import com.auralis.app.ui.theme.GlassTokens
 import kotlin.math.roundToInt
@@ -207,6 +210,7 @@ fun GlassSettingsScreen(
 
             if (clerkSignedIn && matches("Account", "profile", "sign out", "clerk", "email")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Account", Icons.Rounded.Person) {
                         InfoNote(
                             clerkName.ifBlank { "Signed in" } +
@@ -220,47 +224,59 @@ fun GlassSettingsScreen(
                             showDivider = false,
                         )
                     }
+                    }
                 }
             }
 
             if (matches("Appearance", "theme", "glass", "clarity", "accent", "performance", "dock", "blur", "refraction", "rainbow", "frost", "light")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Appearance", Icons.Rounded.Palette) {
                         AppearanceSection(settings, onUpdate)
+                    }
                     }
                 }
             }
             if (matches("Playback", "equalizer", "bass", "speed", "balance", "replay", "crossfade", "gesture")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Playback", Icons.Rounded.Headphones) {
                         PlaybackSection(settings, onUpdate, onOpenEqualizer)
+                    }
                     }
                 }
             }
             if (matches("Lyrics", "Library", "lyric", "scroll", "size", "folder", "songs")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Lyrics & Library", Icons.Rounded.Lyrics) {
                         LyricsSection(settings, onUpdate, sources)
+                    }
                     }
                 }
             }
             if (matches("Storage", "Download", "folder", "library", "source")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Storage & Download", Icons.Rounded.Storage) {
                         StorageSection(sources, onAddFolder, pendingRemoval = { pendingRemoval = it })
+                    }
                     }
                 }
             }
             if (matches("Extensions", "equalizer", "wrapped")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Extensions", Icons.Rounded.Extension) {
                         RowItem(Icons.Rounded.Equalizer, "Equalizer", "Presets, bands, bass boost and virtualizer", onOpenEqualizer)
                         RowItem(Icons.Rounded.Insights, "AURALIS Wrapped", "Your listening recap and top tracks", onOpenWrapped, showDivider = false)
+                    }
                     }
                 }
             }
             if (matches("Files", "Metadata", "App", "version", "folder", "scan", "update")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Files, Metadata & App", Icons.Rounded.Folder) {
                         RowItem(Icons.Rounded.FolderOpen, "Music folders", "${sources.size} linked folder${if (sources.size == 1) "" else "s"}", null)
                         RowItem(Icons.Rounded.Tune, "Metadata editor", "Available from Now Playing → Edit tags", null)
@@ -268,27 +284,34 @@ fun GlassSettingsScreen(
                         RowItem(Icons.Rounded.AutoAwesome, "AURALIS version", BuildConfig.VERSION_NAME, null, showDivider = false)
                         InfoNote("Tag edits are written on-device. Nothing is uploaded.")
                     }
+                    }
                 }
             }
             if (matches("Backup", "restore", "export")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Backup", Icons.Rounded.Backup) {
                         RowItem(Icons.Rounded.CloudUpload, "Backup & restore", "Versioned JSON export and restore", onOpenBackup, showDivider = false)
+                    }
                     }
                 }
             }
             if (matches("Logs", "diagnostics", "privacy", "support")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("Logs", Icons.Rounded.BugReport) {
                         RowItem(Icons.Rounded.BugReport, "Logs & diagnostics", "Device checks, app logs and export", onOpenLogs)
                         InfoNote("Diagnostics stay on this device. AURALIS does not upload listening history or crash logs.")
+                    }
                     }
                 }
             }
             if (matches("About", "privacy", "version", "app")) {
                 item {
+                    Box(Modifier.fillMaxWidth().creamyItemReveal()) {
                     SettingsGroup("About", Icons.Rounded.Info) {
                         RowItem(Icons.Rounded.Info, "About & privacy", "Licences, privacy and project credits", onOpenAbout, showDivider = false)
+                    }
                     }
                 }
             }
@@ -354,16 +377,20 @@ private fun ProfileCard(
                     .border(1.dp, GlassTokens.Cream14, CircleShape),
             )
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                if (signedIn) {
-                    Text(name.ifBlank { "Signed in" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        email.ifBlank { "Signed in to AURALIS" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Text("Local listener", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text("Offline library · $sourceCount folder${if (sourceCount == 1) "" else "s"} linked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CreamyAnimatedContent(targetState = signedIn, label = "glassProfileCopy") { signed ->
+                    Column {
+                        if (signed) {
+                            Text(name.ifBlank { "Signed in" }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                email.ifBlank { "Signed in to AURALIS" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text("Local listener", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Offline library · $sourceCount folder${if (sourceCount == 1) "" else "s"} linked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -525,7 +552,7 @@ private fun AppearanceSection(settings: AppSettings, onUpdate: ((AppSettings) ->
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         LiquidGlassPreview(Modifier.padding(top = 12.dp))
-        if (!liveConfig.hasLens) {
+        CreamyAnimatedVisibility(visible = !liveConfig.hasLens, label = "glassLensNote") {
             InfoNote("Refraction and Rainbow need Android 13+ and Medium or High performance. Blur, Frost and Light still work.")
         }
     }
@@ -588,8 +615,8 @@ private fun AppearanceSection(settings: AppSettings, onUpdate: ((AppSettings) ->
             modifier = Modifier.fillMaxWidth(),
         )
         val hint = dockGlass.limitedReason
-        if (hint != null) {
-            InfoNote(hint)
+        CreamyAnimatedVisibility(visible = hint != null, label = "dockGlassHint") {
+            InfoNote(hint.orEmpty())
         }
     }
     Divider()
@@ -856,23 +883,27 @@ private fun LyricsSection(settings: AppSettings, onUpdate: ((AppSettings) -> App
 
 @Composable
 private fun StorageSection(sources: List<MusicSource>, onAddFolder: () -> Unit, pendingRemoval: (MusicSource) -> Unit) {
-    if (sources.isEmpty()) {
-        InfoNote("No music folders yet. Add a folder to build your offline library.")
-    } else {
-        sources.forEach { source ->
-            SettingRow(
-                icon = Icons.Rounded.FolderOpen,
-                title = source.name,
-                description = "Music folder",
-            ) {
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .pressClickable { pendingRemoval(source) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Delete, "Remove ${source.name}", tint = GlassTokens.SilverMuted, modifier = Modifier.size(18.dp))
+    CreamyAnimatedContent(targetState = sources.isEmpty(), label = "glassStorageSources") { empty ->
+        if (empty) {
+            InfoNote("No music folders yet. Add a folder to build your offline library.")
+        } else {
+            Column {
+                sources.forEach { source ->
+                    SettingRow(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = source.name,
+                        description = "Music folder",
+                    ) {
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .pressClickable { pendingRemoval(source) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Delete, "Remove ${source.name}", tint = GlassTokens.SilverMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         }
@@ -934,14 +965,16 @@ private fun SettingRow(
             TintedIcon(icon)
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 6.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                if (description != null) {
-                    Text(
-                        description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                CreamyAnimatedContent(targetState = description, label = "glassSettingDescription") { text ->
+                    if (text != null) {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             trailing()

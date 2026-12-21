@@ -70,6 +70,10 @@ import com.auralis.app.ui.performance.LocalPerformanceProfile
 import com.auralis.app.ui.performance.LocalPerformanceReason
 import com.auralis.app.ui.theme.Accents
 import kotlin.math.roundToInt
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
+import com.auralis.app.ui.motion.CreamyCrossfade
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 
 @Composable
@@ -125,29 +129,31 @@ fun SettingsScreen(
 
         // Clerk account (the app-level identity). Hidden on keyless builds where Clerk is not configured.
         if (clerkSignedIn) {
-            item { SectionTitle("Account") }
+            item { Box(Modifier.creamyItemReveal()) { SectionTitle("Account") } }
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    AccountAvatar(
-                        imageUrl = accountImageUrl,
-                        contentDescription = clerkName.ifBlank { "Account" },
-                        iconTint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(clerkName.ifBlank { "Signed in" }, style = MaterialTheme.typography.bodyLarge)
-                        if (clerkEmail.isNotBlank()) {
-                            Text(
-                                clerkEmail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                Box(Modifier.creamyItemReveal()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        AccountAvatar(
+                            imageUrl = accountImageUrl,
+                            contentDescription = clerkName.ifBlank { "Account" },
+                            iconTint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(clerkName.ifBlank { "Signed in" }, style = MaterialTheme.typography.bodyLarge)
+                            CreamyAnimatedVisibility(visible = clerkEmail.isNotBlank(), label = "clerkEmail") {
+                                Text(
+                                    clerkEmail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
+                        TextButton(onClick = onClerkSignOut) { Text("Sign out") }
                     }
-                    TextButton(onClick = onClerkSignOut) { Text("Sign out") }
                 }
             }
         }
@@ -171,17 +177,27 @@ fun SettingsScreen(
         }
         if (settings.youtubeIntegration) {
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (youtubeSignedIn) {
-                        Text(
-                            youtubeName.ifBlank { "Signed in" },
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        TextButton(onClick = onYouTubeSignOut) { Text("Sign out") }
-                    } else {
-                        Text("Not signed in", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = onYouTubeSignIn) { Text("Sign in with Google") }
+                Box(Modifier.fillMaxWidth().creamyItemReveal()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CreamyCrossfade(
+                            targetState = youtubeSignedIn,
+                            modifier = Modifier.weight(1f),
+                            label = "youtubeAccountState",
+                        ) { signedIn ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                if (signedIn) {
+                                    Text(
+                                        youtubeName.ifBlank { "Signed in" },
+                                        Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    TextButton(onClick = onYouTubeSignOut) { Text("Sign out") }
+                                } else {
+                                    Text("Not signed in", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(onClick = onYouTubeSignIn) { Text("Sign in with Google") }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -309,17 +325,23 @@ fun SettingsScreen(
                     )
                 }
             }
-            Text(
-                text = if (settings.performanceProfile == PerformanceMode.AUTOMATIC) {
-                    "Automatic · currently ${profile.tier.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" +
-                        (performanceReason?.let { " ($it)" } ?: "")
-                } else {
-                    "Active profile: ${profile.tier.name.lowercase().replaceFirstChar { c -> c.uppercase() }}"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            val performanceLabel = if (settings.performanceProfile == PerformanceMode.AUTOMATIC) {
+                "Automatic · currently ${profile.tier.name.lowercase().replaceFirstChar { c -> c.uppercase() }}" +
+                    (performanceReason?.let { " ($it)" } ?: "")
+            } else {
+                "Active profile: ${profile.tier.name.lowercase().replaceFirstChar { c -> c.uppercase() }}"
+            }
+            CreamyAnimatedContent(
+                targetState = performanceLabel,
+                label = "performanceProfileLabel",
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
 
         item { SectionTitle("Library") }
@@ -357,11 +379,13 @@ fun SettingsScreen(
         }
         if (sources.isEmpty()) {
             item {
-                Text(
-                    "No folders added yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(Modifier.creamyItemReveal()) {
+                    Text(
+                        "No folders added yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         } else {
             items(sources.size) { index ->
@@ -445,7 +469,9 @@ private fun ToolRow(label: String, subtitle: String, icon: androidx.compose.ui.g
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CreamyCrossfade(targetState = subtitle, label = "toolSubtitle") { text ->
+                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

@@ -60,6 +60,9 @@ import com.auralis.app.ui.home.orderHomeRows
 import com.auralis.app.ui.home.rememberHomeStyle
 import com.auralis.app.ui.home.toHomeRowUi
 import com.auralis.app.ui.performance.LocalPerformanceProfile
+import com.auralis.app.ui.motion.CreamyAnimatedContent
+import com.auralis.app.ui.motion.CreamyCrossfade
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 
 /**
@@ -154,11 +157,17 @@ fun YouTubeHomeScreen(
             }
             if (error != null) {
                 item(key = "error") {
-                    HomeErrorBanner(error, state.refreshing, style, onRetry = onRefresh)
+                    Box(Modifier.creamyItemReveal()) {
+                        HomeErrorBanner(error, state.refreshing, style, onRetry = onRefresh)
+                    }
                 }
             }
             if (!signedIn && rows.isEmpty()) {
-                item(key = "connect") { HomeConnectCard(expired, style, onConnect = onSignIn) }
+                item(key = "connect") {
+                    Box(Modifier.creamyItemReveal()) {
+                        HomeConnectCard(expired, style, onConnect = onSignIn)
+                    }
+                }
             }
             rows.forEachIndexed { index, row ->
                 item(key = "row:${row.key}") {
@@ -178,7 +187,11 @@ fun YouTubeHomeScreen(
                     )
                 }
                 if (!signedIn && index == connectAfter) {
-                    item(key = "connect") { HomeConnectCard(expired, style, onConnect = onSignIn) }
+                    item(key = "connect") {
+                        Box(Modifier.creamyItemReveal()) {
+                            HomeConnectCard(expired, style, onConnect = onSignIn)
+                        }
+                    }
                 }
             }
             if (rows.isEmpty() && error == null) {
@@ -189,9 +202,13 @@ fun YouTubeHomeScreen(
                     state.refreshing || loading ||
                         state.loadState == HomeLoadState.NotStarted ||
                         state.loadState == HomeLoadState.Loading ->
-                        item(key = "skeleton") { HomeSkeleton(style) }
+                        item(key = "skeleton") {
+                            Box(Modifier.creamyItemReveal()) { HomeSkeleton(style) }
+                        }
                     signedIn && state.loadState == HomeLoadState.Loaded ->
-                        item(key = "empty") { HomeEmpty(style, onRetry = onRefresh) }
+                        item(key = "empty") {
+                            Box(Modifier.creamyItemReveal()) { HomeEmpty(style, onRetry = onRefresh) }
+                        }
                 }
             }
         }
@@ -236,43 +253,57 @@ private fun CollectionSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        if (artistBrowseId != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ArtistAvatar(name = title, browseId = artistBrowseId, imageUrl = artistImageUrl, size = 56.dp)
+        CreamyAnimatedContent(
+            targetState = artistBrowseId != null,
+            label = "collectionHeader",
+        ) { hasArtist ->
+            if (hasArtist && artistBrowseId != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ArtistAvatar(name = title, browseId = artistBrowseId, imageUrl = artistImageUrl, size = 56.dp)
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
+            } else {
                 Text(
                     title,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             }
-        } else {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            )
         }
-        when {
-            loading && tracks.isEmpty() -> Box(
-                Modifier.fillMaxWidth().height(160.dp),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
-            tracks.isEmpty() -> Text(
-                stringResource(R.string.home_no_songs),
-                Modifier.padding(16.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            else -> LazyColumn(Modifier.heightIn(max = 460.dp)) {
-                items(tracks, key = { it.id }) { track ->
-                    Box(Modifier.animateItem()) {
-                        CollectionRow(track, onPlayTrack, onLike)
+        CreamyCrossfade(
+            targetState = when {
+                loading && tracks.isEmpty() -> 0
+                tracks.isEmpty() -> 1
+                else -> 2
+            },
+            label = "collectionBody",
+        ) { mode ->
+            when (mode) {
+                0 -> Box(
+                    Modifier.fillMaxWidth().height(160.dp),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator() }
+                1 -> Text(
+                    stringResource(R.string.home_no_songs),
+                    Modifier.padding(16.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    items(tracks, key = { it.id }) { track ->
+                        Box(Modifier.creamyItemReveal()) {
+                            CollectionRow(track, onPlayTrack, onLike)
+                        }
                     }
                 }
             }

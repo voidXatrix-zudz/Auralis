@@ -79,6 +79,8 @@ import com.auralis.app.ui.components.LocalDownloadActions
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import com.auralis.app.ui.motion.CreamyAnimatedVisibility
+import com.auralis.app.ui.motion.creamyItemReveal
 import com.auralis.app.ui.motion.pressClickable
 
 // Flat, plain surfaces on purpose: no glass, blur or tint anywhere on this screen.
@@ -316,12 +318,12 @@ fun SpotifySearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
+                            CreamyAnimatedVisibility(visible = query.isEmpty(), label = "searchPlaceholder") {
                                 Text("What do you want to listen to?", color = SpSub, fontSize = 16.sp, maxLines = 1)
                             }
                             inner()
                         }
-                        if (query.isNotEmpty()) {
+                        CreamyAnimatedVisibility(visible = query.isNotEmpty(), label = "searchClear") {
                             IconButton(onClick = { query = "" }, modifier = Modifier.size(36.dp)) {
                                 Icon(Icons.Rounded.Close, "Clear", tint = SpSub, modifier = Modifier.size(20.dp))
                             }
@@ -331,7 +333,10 @@ fun SpotifySearchScreen(
             )
         }
 
-        if (q.isNotBlank() && youtubeEnabled) {
+        CreamyAnimatedVisibility(
+            visible = q.isNotBlank() && youtubeEnabled,
+            label = "searchSourceChips",
+        ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -349,17 +354,19 @@ fun SpotifySearchScreen(
             if (q.isBlank()) {
                 if (youtube && !youtubeSignedIn) {
                     item(key = "signin") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "Sign in to sync recent searches with YouTube Music",
-                                Modifier.weight(1f),
-                                color = SpSub,
-                                fontSize = 12.sp,
-                            )
-                            TextButton(onClick = onConnectYouTube) { Text("Connect", color = SpTitle) }
+                        Box(Modifier.creamyItemReveal()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Sign in to sync recent searches with YouTube Music",
+                                    Modifier.weight(1f),
+                                    color = SpSub,
+                                    fontSize = 12.sp,
+                                )
+                                TextButton(onClick = onConnectYouTube) { Text("Connect", color = SpTitle) }
+                            }
                         }
                     }
                 }
@@ -367,13 +374,15 @@ fun SpotifySearchScreen(
                 val plain = recentSearches.filter { it.lowercase() !in pickedQueries }
                 if (picks.isNotEmpty() || plain.isNotEmpty()) {
                     item(key = "recents-title") {
-                        Text(
-                            "Recents",
-                            Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
-                            color = SpTitle,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Box(Modifier.creamyItemReveal()) {
+                            Text(
+                                "Recents",
+                                Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
+                                color = SpTitle,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                     items(picks.toList(), key = { "pick:" + it.identity }) { pick ->
                         Box(Modifier.animateItem()) {
@@ -410,7 +419,7 @@ fun SpotifySearchScreen(
                         }
                     }
                     item(key = "recents-clear") {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().creamyItemReveal().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                             Box(
                                 Modifier
                                     .clip(CircleShape)
@@ -454,21 +463,27 @@ fun SpotifySearchScreen(
                         }
                     }
                     youtubeLoading -> if (suggestions.isEmpty()) item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().creamyItemReveal().padding(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(28.dp), color = SpGreen, strokeWidth = 3.dp)
                         }
                     }
                     youtubeError != null -> item(key = "error") {
-                        Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(youtubeError, color = SpSub, textAlign = TextAlign.Center)
-                            TextButton(onClick = { onSearchYouTube(q) }) { Text("Try again", color = SpTitle) }
+                        Box(Modifier.creamyItemReveal()) {
+                            Column(Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(youtubeError, color = SpSub, textAlign = TextAlign.Center)
+                                TextButton(onClick = { onSearchYouTube(q) }) { Text("Try again", color = SpTitle) }
+                            }
                         }
                     }
-                    settled && suggestions.isEmpty() -> item(key = "none") { SpMessage("No results found for “$q”", "Check the spelling or try a different keyword.") }
+                    settled && suggestions.isEmpty() -> item(key = "none") {
+                        Box(Modifier.creamyItemReveal()) { SpMessage("No results found for “$q”", "Check the spelling or try a different keyword.") }
+                    }
                 }
             } else {
                 if (found.isEmpty()) {
-                    item(key = "none-local") { SpMessage("No results found for “$q”", "Nothing in your library matches.") }
+                    item(key = "none-local") {
+                        Box(Modifier.creamyItemReveal()) { SpMessage("No results found for “$q”", "Nothing in your library matches.") }
+                    }
                 } else {
                     items(found, key = { it.id }) { track ->
                         Box(Modifier.animateItem()) {
