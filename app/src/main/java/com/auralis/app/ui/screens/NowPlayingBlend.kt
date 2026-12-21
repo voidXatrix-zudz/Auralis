@@ -219,7 +219,6 @@ import com.auralis.app.ui.theme.LyricsTypography
 import com.auralis.app.ui.nowplaying.AuralisLyricPlayhead
 import com.auralis.app.ui.nowplaying.toNowPlayingLyricsUiState
 import com.auralis.ui.nowplaying.LyricsUiSettings
-import com.auralis.ui.nowplaying.glass.liquidGlass
 import com.auralis.ui.nowplaying.glass.recordLiquidBackdrop
 import com.auralis.ui.nowplaying.glass.rememberLiquidBackdrop
 import com.auralis.ui.nowplaying.lyrics.CurrentLyricStrip
@@ -638,23 +637,14 @@ fun BlendNowPlayingScreen(
                                             adaptedLyrics.lines.any { !it.isGap }
                                         ) {
                                             LyricsDarkSurface(palette.vibrant) {
-                                                Box(
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .liquidGlass(portGlassBackdrop, RoundedCornerShape(26.dp))
-                                                        .clickable(role = Role.Button) {
-                                                            panel = NowPlayingPanel.LYRICS
-                                                        },
-                                                ) {
-                                                    CurrentLyricStrip(
-                                                        lines = adaptedLyrics.lines,
-                                                        positionMs = playback.positionMs + lyricsOffsetMs,
-                                                        reducedMotion = reduceMotion,
-                                                        positionState = lyricClock,
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        onOpenLyrics = { panel = NowPlayingPanel.LYRICS },
-                                                    )
-                                                }
+                                                CurrentLyricStrip(
+                                                    lines = adaptedLyrics.lines,
+                                                    positionMs = playback.positionMs + lyricsOffsetMs,
+                                                    reducedMotion = reduceMotion,
+                                                    positionState = lyricClock,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    onOpenLyrics = { panel = NowPlayingPanel.LYRICS },
+                                                )
                                             }
                                         } else {
                                             LyricsPreviewRow(
@@ -949,6 +939,35 @@ fun BlendNowPlayingScreen(
  */
 val LocalMiniPlayerArtBounds = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.geometry.Rect?> { null }
 
+/**
+ * Clip for the artwork layer. At rest it is the whole layer; as [morph] reaches 1 it closes in on a
+ * centred square of the art, which becomes the header thumbnail. Clipping, rather than a different
+ * scale per axis, is what keeps the picture's proportions intact while it shrinks.
+ */
+private class ArtWindowShape(
+    private val morph: Float,
+    private val cornerPx: Float,
+) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val edge = minOf(size.width, size.height)
+        val leftEnd = (size.width - edge) / 2f
+        val topEnd = (size.height - edge) / 2f
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                left = leftEnd * morph,
+                top = topEnd * morph,
+                right = size.width + (leftEnd + edge - size.width) * morph,
+                bottom = size.height + (topEnd + edge - size.height) * morph,
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerPx),
+            ),
+        )
+    }
+}
+
 @Composable
 private fun BlendArtwork(
     track: Track,
@@ -972,16 +991,21 @@ private fun BlendArtwork(
     val sidePx = with(density) { side.toPx() }
     val artHeightPx = with(density) { artHeight.toPx() }
     val thumbPx = with(density) { thumb.toPx() }
-    // The art region is taller than it is wide, so each axis needs its own end scale; both land on a
-    // [thumb]-square, so the shrink still ends exactly on the compact thumbnail.
-    val targetScaleX = if (sidePx > 0f) (thumbPx / sidePx).coerceIn(0f, 1f) else 1f
-    val targetScaleY = if (artHeightPx > 0f) (thumbPx / artHeightPx).coerceIn(0f, 1f) else 1f
-    val baseScaleX = lerp(collapsedScale, targetScaleX, morph)
-    val baseScaleY = lerp(collapsedScale, targetScaleY, morph)
-    // Centred when the art is the smaller compact square; the shared clock moves it to the corner.
+    // The art region is taller than it is wide. Both axes use the same scale, so the image is never
+    // squeezed: the thumbnail is a centred square window cut out of the art (see [ArtWindowShape]),
+    // scaled so that window lands exactly on the [thumb]-square.
+    val edgePx = minOf(sidePx, artHeightPx)
+    val endScale = if (edgePx > 0f) (thumbPx / edgePx).coerceIn(0f, 1f) else 1f
+    val baseScale = lerp(collapsedScale, endScale, morph)
+    val baseScaleX = baseScale
+    val baseScaleY = baseScale
+    // Where the window's top-left sits inside the art, in unscaled pixels. It is (0, 0) at rest.
+    val windowLeftPx = (sidePx - edgePx) / 2f * morph
+    val windowTopPx = (artHeightPx - edgePx) / 2f * morph
+    // Centred when the art is the smaller compact square; the shared clock moves the window to the corner.
     val startX = sidePx * (1f - collapsedScale) / 2f
-    val baseTx = lerp(startX, with(density) { leftInset.toPx() }, morph)
-    val baseTy = lerp(0f, with(density) { topInset.toPx() }, morph)
+    val baseTx = lerp(startX, with(density) { leftInset.toPx() }, morph) - windowLeftPx * baseScale
+    val baseTy = lerp(0f, with(density) { topInset.toPx() }, morph) - windowTopPx * baseScale
     val baseCornerPx = with(density) { 10.dp.toPx() * morph }
 
     // Hero expansion from the mini-player artwork bounds when opening Now Playing.
@@ -1039,7 +1063,7 @@ private fun BlendArtwork(
                 compositingStrategy =
                     if (melt > 0.002f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 if (morph > 0.001f || expandT < 0.999f) {
-                    shape = RoundedCornerShape(cornerLocal)
+                    shape = ArtWindowShape(morph = morph, cornerPx = cornerLocal.toPx())
                     clip = true
                 }
             }

@@ -54,6 +54,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.drawWithCache
@@ -117,6 +122,15 @@ private const val PARTICLES_PER_VOICE = 18
 private const val SAME_CLOCK_NANOS = 250_000_000L
 private const val STRIP_FONT_SIZE_SP = 16
 private const val STRIP_LINE_HEIGHT_SP = 20
+private const val STRIP_DIM_ALPHA = 0.42f
+private const val STRIP_LIT_ALPHA = 0.96f
+private const val STRIP_EDGE_DP = 12f
+private const val STRIP_FOLLOW_FRACTION = 0.6f
+private const val STRIP_MS_PER_CHAR = 100L
+private const val STRIP_MIN_SUNG_MS = 600L
+private const val STRIP_MAX_SUNG_MS = 6_000L
+private const val STRIP_TINY_SUNG_MS = 300L
+private const val STRIP_SUNG_SHARE_OF_GAP = 0.92f
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
 private val WIDE_ALPHA_FALLOFF = listOf(1f, 0.8f, 0.7f, 0.58f, 0.46f)
 private val PHONE_ALPHA_FALLOFF = listOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
@@ -279,7 +293,10 @@ private fun LyricPanelRow(
     }
 }
 
-/** Compact lyric line for the scrubber area. */
+/**
+ * Compact lyric line for the scrubber area. The line fills in as it is sung, word by word, and the
+ * strip draws on the player background directly: no pill, no glass, nothing behind the text.
+ */
 @Composable
 fun CurrentLyricStrip(
     lines: List<LyricLine>,
@@ -290,8 +307,15 @@ fun CurrentLyricStrip(
     onOpenLyrics: () -> Unit = {},
 ) {
     val stripHeight = with(LocalDensity.current) { STRIP_LINE_HEIGHT_SP.sp.toDp() }
-    val currentPosition = positionState?.value ?: positionMs
-    val index = lines.indexOfLast { it.timeMs <= currentPosition }
+    val clock: State<Long> = positionState ?: rememberUpdatedState(positionMs)
+    // Only the line index is read during composition, so the strip recomposes once per line. The
+    // per-frame position is read in the draw phase by [SweepingStripLine].
+    val index by remember(lines, clock) {
+        derivedStateOf {
+            val now = clock.value
+            lines.indexOfLast { it.timeMs <= now }
+        }
+    }
     val line = lines.getOrNull(index)?.takeUnless { it.isGap }
     if (line == null) {
         Spacer(modifier.fillMaxWidth().height(stripHeight).clickable(onClick = onOpenLyrics))
@@ -313,34 +337,165 @@ fun CurrentLyricStrip(
         },
         label = "current lyric",
     ) { shown ->
-        val fadeFraction = ((shown.endMs - shown.timeMs) * 0.28f).coerceIn(160f, 700f)
-        val remaining = (shown.endMs - currentPosition).toFloat()
-        val lineAlpha = if (shown.hasKnownEnd) 0.72f * (remaining / fadeFraction).coerceIn(0f, 1f) else 0.72f
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = shown.text,
-                modifier = Modifier.weight(1f, fill = false).alpha(lineAlpha),
-                color = MaterialTheme.colorScheme.onSurface,
-                fontFamily = LyricsTypography.familyFor(shown.text),
-                fontSize = STRIP_FONT_SIZE_SP.sp,
-                lineHeight = STRIP_LINE_HEIGHT_SP.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSynthesis = FontSynthesis.None),
-            )
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                modifier = Modifier.size(14.dp),
-            )
+        val nextLineMs = remember(lines, shown) { lines.getOrNull(lines.indexOf(shown) + 1)?.timeMs }
+        SweepingStripLine(line = shown, nextLineMs = nextLineMs, clock = clock, reducedMotion = reducedMotion)
+    }
+}
+
+/** One lyric line, dim until sung and bright behind a soft leading edge that follows the singer. */
+@Composable
+private fun SweepingStripLine(
+    line: LyricLine,
+    nextLineMs: Long?,
+    clock: State<Long>,
+    reducedMotion: Boolean,
+) {
+    val timed = remember(line, nextLineMs) { line.withEstimatedWordTiming(nextLineMs) }
+    val ink = MaterialTheme.colorScheme.onSurface
+    val style = remember(line.text) {
+        TextStyle(
+            fontFamily = LyricsTypography.familyFor(line.text),
+            fontSize = STRIP_FONT_SIZE_SP.sp,
+            lineHeight = STRIP_LINE_HEIGHT_SP.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSynthesis = FontSynthesis.None,
+        )
+    }
+    var layout by remember(timed) { mutableStateOf<TextLayoutResult?>(null) }
+    var viewportPx by remember { mutableIntStateOf(0) }
+    val revealX: () -> Float = {
+        val result = layout
+        if (result == null) {
+            0f
+        } else {
+            val chars = if (reducedMotion) timed.text.length.toFloat() else timed.revealedChars(clock.value)
+            revealOffsetPx(result, chars, timed.text.length)
         }
     }
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // Lines with a known sung-until time (word-timed sources) fade out as they finish.
+                alpha = if (line.hasKnownEnd) {
+                    val fadeMs = ((line.endMs - line.timeMs) * 0.28f).coerceIn(160f, 700f)
+                    ((line.endMs - clock.value) / fadeMs).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clipToBounds()
+                .onSizeChanged { viewportPx = it.width },
+        ) {
+            Box(
+                modifier = Modifier
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                    .graphicsLayer {
+                        // A line wider than the strip scrolls so the lit edge stays in view.
+                        val result = layout
+                        val overflow = (result?.getLineRight(0) ?: 0f) - viewportPx
+                        translationX = if (result == null || overflow <= 0f) {
+                            0f
+                        } else {
+                            -(revealX() - viewportPx * STRIP_FOLLOW_FRACTION).coerceIn(0f, overflow)
+                        }
+                    },
+            ) {
+                Text(
+                    text = timed.text,
+                    color = ink.copy(alpha = STRIP_DIM_ALPHA),
+                    style = style,
+                    softWrap = false,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
+                Text(
+                    text = timed.text,
+                    color = ink.copy(alpha = STRIP_LIT_ALPHA),
+                    style = style,
+                    softWrap = false,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    onTextLayout = { layout = it },
+                    modifier = Modifier
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val x = revealX()
+                            val width = size.width
+                            if (x >= width) return@drawWithContent
+                            if (x <= 0f) {
+                                drawRect(color = Color.Transparent, blendMode = BlendMode.DstIn)
+                                return@drawWithContent
+                            }
+                            val edge = STRIP_EDGE_DP.dp.toPx()
+                            val solid = ((x - edge) / width).coerceIn(0f, 1f)
+                            val faded = (x / width).coerceIn(solid, 1f)
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.Black,
+                                        solid to Color.Black,
+                                        faded to Color.Transparent,
+                                        1f to Color.Transparent,
+                                    ),
+                                    startX = 0f,
+                                    endX = width,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = ink.copy(alpha = 0.5f),
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+/** Horizontal pixel offset of the sweep edge for a fractional character count. */
+private fun revealOffsetPx(result: TextLayoutResult, chars: Float, length: Int): Float {
+    if (length <= 0 || chars <= 0f) return 0f
+    if (chars >= length) return result.getLineRight(0)
+    val whole = floor(chars).toInt()
+    val a = result.getCursorRect(whole).left
+    val b = result.getCursorRect(whole + 1).left
+    return a + (b - a) * (chars - whole)
+}
+
+/**
+ * Line-synced sources (plain LRC) only stamp when a line starts. For the strip the line is split into
+ * words that share the sung time in proportion to their length, so the fill moves smoothly instead of
+ * the whole line lighting at once. Word-timed sources already carry real timing and are left alone.
+ */
+internal fun LyricLine.withEstimatedWordTiming(nextLineMs: Long?): LyricLine {
+    if (words.isNotEmpty() || text.isBlank()) return this
+    val tokens = Regex("\\S+").findAll(text).map { it.value }.toList()
+    if (tokens.isEmpty()) return this
+    val letters = tokens.sumOf { it.length }
+    var sungMs = (letters * STRIP_MS_PER_CHAR).coerceIn(STRIP_MIN_SUNG_MS, STRIP_MAX_SUNG_MS)
+    if (nextLineMs != null) {
+        val room = ((nextLineMs - timeMs) * STRIP_SUNG_SHARE_OF_GAP).toLong().coerceAtLeast(STRIP_TINY_SUNG_MS)
+        sungMs = minOf(sungMs, room)
+    }
+    var consumed = 0
+    val timedWords = tokens.map { token ->
+        val start = timeMs + sungMs * consumed / letters
+        consumed += token.length
+        val end = timeMs + sungMs * consumed / letters
+        LyricWord(startMs = start, endMs = end, text = token)
+    }
+    return copy(words = timedWords)
 }
 
 @Composable
