@@ -377,32 +377,36 @@ fun SpotifySearchScreen(
                         )
                     }
                     items(picks.toList(), key = { "pick:" + it.identity }) { pick ->
-                        SpRow(
-                            art = { ArtworkImage(null, Modifier.size(56.dp), RoundedCornerShape(4.dp), artUri = pick.artUrl) },
-                            title = pick.title,
-                            subtitle = if (pick.artist.isBlank()) "Song" else "Song $DOT ${pick.artist}",
-                            onClick = { playPick(pick) },
-                            titleColor = if (pick.videoId != null && currentId == "yt:${pick.videoId}" || pick.localId != null && currentId == pick.localId) SpGreen else SpTitle,
-                        ) {
-                            IconButton(onClick = {
-                                picks.remove(pick)
-                                RecentPickStore.save(context, picks.toList())
-                            }) { Icon(Icons.Rounded.Close, "Remove ${pick.title}", tint = SpSub) }
+                        Box(Modifier.animateItem()) {
+                            SpRow(
+                                art = { ArtworkImage(null, Modifier.size(56.dp), RoundedCornerShape(4.dp), artUri = pick.artUrl) },
+                                title = pick.title,
+                                subtitle = if (pick.artist.isBlank()) "Song" else "Song $DOT ${pick.artist}",
+                                onClick = { playPick(pick) },
+                                titleColor = if (pick.videoId != null && currentId == "yt:${pick.videoId}" || pick.localId != null && currentId == pick.localId) SpGreen else SpTitle,
+                            ) {
+                                IconButton(onClick = {
+                                    picks.remove(pick)
+                                    RecentPickStore.save(context, picks.toList())
+                                }) { Icon(Icons.Rounded.Close, "Remove ${pick.title}", tint = SpSub) }
+                            }
                         }
                     }
                     items(plain, key = { "q:" + it.lowercase() }) { item ->
-                        SpRow(
-                            art = {
-                                Box(Modifier.size(56.dp).clip(RoundedCornerShape(4.dp)).background(SpField), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Search, null, tint = SpSub)
+                        Box(Modifier.animateItem()) {
+                            SpRow(
+                                art = {
+                                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(4.dp)).background(SpField), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Rounded.Search, null, tint = SpSub)
+                                    }
+                                },
+                                title = item,
+                                subtitle = "Search",
+                                onClick = { runQuery(item) },
+                            ) {
+                                IconButton(onClick = { onDeleteRecent(item) }) {
+                                    Icon(Icons.Rounded.Close, "Remove $item", tint = SpSub)
                                 }
-                            },
-                            title = item,
-                            subtitle = "Search",
-                            onClick = { runQuery(item) },
-                        ) {
-                            IconButton(onClick = { onDeleteRecent(item) }) {
-                                Icon(Icons.Rounded.Close, "Remove $item", tint = SpSub)
                             }
                         }
                     }
@@ -424,12 +428,14 @@ fun SpotifySearchScreen(
                 }
             } else if (youtube) {
                 items(suggestions.take(5), key = { "s:$it" }) { suggestion ->
-                    SpSuggestion(
-                        text = suggestion,
-                        typed = q,
-                        onClick = { runQuery(suggestion) },
-                        onFill = { query = suggestion },
-                    )
+                    Box(Modifier.animateItem()) {
+                        SpSuggestion(
+                            text = suggestion,
+                            typed = q,
+                            onClick = { runQuery(suggestion) },
+                            onFill = { query = suggestion },
+                        )
+                    }
                 }
                 when {
                     youtubeResults.isNotEmpty() -> items(youtubeResults, key = { it.id }) { track ->

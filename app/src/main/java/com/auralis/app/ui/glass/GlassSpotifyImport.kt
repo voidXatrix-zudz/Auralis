@@ -82,28 +82,30 @@ fun GlassSpotifyImportScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(reviewItems, key = { it.id }) { item ->
-                    GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusMd)) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                            Text(item.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val candidates = candidatesOf(item)
-                            if (candidates.isEmpty()) {
-                                Text("No candidates found.", style = MaterialTheme.typography.bodySmall, color = GlassTokens.SilverMuted, modifier = Modifier.padding(top = 4.dp))
-                            } else {
-                                candidates.forEach { candidate ->
-                                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        GlassArtwork(track = null, modifier = Modifier.size(40.dp), radius = 12.dp, artUri = candidate.thumbnailUrl)
-                                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                            Text(candidate.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
-                                            Text("${candidate.artist} · ${candidateScore(candidate.score)}", style = MaterialTheme.typography.labelSmall, color = GlassTokens.SilverMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.animateItem()) {
+                        GlassPanel(Modifier.fillMaxWidth(), RoundedCornerShape(GlassTokens.RadiusMd)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                                Text(item.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val candidates = candidatesOf(item)
+                                if (candidates.isEmpty()) {
+                                    Text("No candidates found.", style = MaterialTheme.typography.bodySmall, color = GlassTokens.SilverMuted, modifier = Modifier.padding(top = 4.dp))
+                                } else {
+                                    candidates.forEach { candidate ->
+                                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            GlassArtwork(track = null, modifier = Modifier.size(40.dp), radius = 12.dp, artUri = candidate.thumbnailUrl)
+                                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                                Text(candidate.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                                                Text("${candidate.artist} · ${candidateScore(candidate.score)}", style = MaterialTheme.typography.labelSmall, color = GlassTokens.SilverMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            GlassGhostButton("Use", { onPick(item, candidate) })
                                         }
-                                        GlassGhostButton("Use", { onPick(item, candidate) })
                                     }
                                 }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GlassGhostButton("Retry", { onRetry(item) })
-                                GlassGhostButton("Skip", { onSkip(item) })
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    GlassGhostButton("Retry", { onRetry(item) })
+                                    GlassGhostButton("Skip", { onSkip(item) })
+                                }
                             }
                         }
                     }

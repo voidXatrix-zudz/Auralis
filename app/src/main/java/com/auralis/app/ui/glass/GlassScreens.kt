@@ -445,17 +445,19 @@ fun GlassLibraryScreen(
                         }
                         if (libraryGridView) {
                             items(playlistRows.chunked(3), key = { it.first().key }) { group ->
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    group.forEach { row ->
-                                        LibraryGridCell(
-                                            title = row.name,
-                                            subtitle = "Playlist • ${row.owner}",
-                                            onClick = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
-                                            modifier = Modifier.weight(1f),
-                                            onLongClick = { itemSheet = row },
-                                        ) { GlassPlaylistMosaic(row, Modifier.fillMaxSize()) }
+                                Box(Modifier.animateItem()) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        group.forEach { row ->
+                                            LibraryGridCell(
+                                                title = row.name,
+                                                subtitle = "Playlist • ${row.owner}",
+                                                onClick = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
+                                                modifier = Modifier.weight(1f),
+                                                onLongClick = { itemSheet = row },
+                                            ) { GlassPlaylistMosaic(row, Modifier.fillMaxSize()) }
+                                        }
+                                        repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
                                     }
-                                    repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         } else {

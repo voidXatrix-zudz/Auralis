@@ -57,7 +57,9 @@ fun HomeRowBlock(
         when (row) {
             is HomeRowUi.TopPicks -> CardRow {
                 items(row.picks, key = { it.key }) { pick ->
-                    TopPickCard(pick, style, onClick = pick.onClick)
+                    Box(Modifier.animateItem()) {
+                        TopPickCard(pick, style, onClick = pick.onClick)
+                    }
                 }
                 if (row.hasMore) {
                     item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
@@ -83,7 +85,9 @@ fun HomeRowBlock(
 
             is HomeRowUi.Videos -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    VideoCard(card, style, onClick = { onOpenCard(card) })
+                    Box(Modifier.animateItem()) {
+                        VideoCard(card, style, onClick = { onOpenCard(card) })
+                    }
                 }
                 if (row.hasMore) {
                     item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
@@ -92,7 +96,9 @@ fun HomeRowBlock(
 
             is HomeRowUi.SquareCards -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    SquareArtCard(card, style, onClick = { onOpenCard(card) })
+                    Box(Modifier.animateItem()) {
+                        SquareArtCard(card, style, onClick = { onOpenCard(card) })
+                    }
                 }
                 if (row.hasMore) {
                     item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }
@@ -101,7 +107,9 @@ fun HomeRowBlock(
 
             is HomeRowUi.Artists -> CardRow {
                 items(row.cards, key = { cardKey(it) }) { card ->
-                    HomeArtistCard(card, style, onClick = { onOpenCard(card) })
+                    Box(Modifier.animateItem()) {
+                        HomeArtistCard(card, style, onClick = { onOpenCard(card) })
+                    }
                 }
                 if (row.hasMore) {
                     item(key = "more") { HomeMoreCard(style, onClick = onLoadMore) }

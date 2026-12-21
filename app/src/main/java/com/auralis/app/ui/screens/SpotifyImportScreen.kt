@@ -76,27 +76,29 @@ fun SpotifyImportScreen(
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(reviewItems, key = { it.id }) { item ->
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(item.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val candidates = candidatesOf(item)
-                        if (candidates.isEmpty()) {
-                            Text("No candidates found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                        } else {
-                            candidates.forEach { candidate ->
-                                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    ArtworkImage(track = null, artUri = candidate.thumbnailUrl, modifier = Modifier.size(40.dp))
-                                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                        Text(candidate.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${candidate.artist} · ${candidateScore(candidate.score)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.animateItem()) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val candidates = candidatesOf(item)
+                            if (candidates.isEmpty()) {
+                                Text("No candidates found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                            } else {
+                                candidates.forEach { candidate ->
+                                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        ArtworkImage(track = null, artUri = candidate.thumbnailUrl, modifier = Modifier.size(40.dp))
+                                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                            Text(candidate.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${candidate.artist} · ${candidateScore(candidate.score)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        TextButton(onClick = { onPick(item, candidate) }) { Text("Use") }
                                     }
-                                    TextButton(onClick = { onPick(item, candidate) }) { Text("Use") }
                                 }
                             }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { onRetry(item) }) { Text("Retry") }
-                            TextButton(onClick = { onSkip(item) }) { Text("Skip") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { onRetry(item) }) { Text("Retry") }
+                                TextButton(onClick = { onSkip(item) }) { Text("Skip") }
+                            }
                         }
                     }
                 }

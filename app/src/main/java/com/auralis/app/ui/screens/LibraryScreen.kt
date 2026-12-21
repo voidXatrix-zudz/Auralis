@@ -503,19 +503,21 @@ fun LibraryScreen(
 
                     if (libraryGridView) {
                         items(playlistRows.chunked(2), key = { it.first().key }) { pair ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                pair.forEach { row ->
-                                    LibraryPlaylistCard(
-                                        row = row,
-                                        modifier = Modifier.weight(1f),
-                                        onOpen = { openPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
-                                        onPlay = { row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist) },
-                                        onShuffle = { row.localPlaylistId?.let(onShufflePlaylist) },
-                                        onRename = { renameTarget = row },
-                                        onDelete = { deleteTarget = row },
-                                    )
+                            Box(Modifier.animateItem()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    pair.forEach { row ->
+                                        LibraryPlaylistCard(
+                                            row = row,
+                                            modifier = Modifier.weight(1f),
+                                            onOpen = { openPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
+                                            onPlay = { row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist) },
+                                            onShuffle = { row.localPlaylistId?.let(onShufflePlaylist) },
+                                            onRename = { renameTarget = row },
+                                            onDelete = { deleteTarget = row },
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     } else {

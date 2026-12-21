@@ -2779,25 +2779,27 @@ private fun AddSongsDialog(
             } else {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     itemsIndexed(candidates, key = { _, item -> item.id }) { _, item ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onAdd(item) }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ArtworkImage(item, Modifier.size(42.dp))
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(item.title.ifBlank { item.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    item.artist,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                        Box(Modifier.animateItem()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onAdd(item) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ArtworkImage(item, Modifier.size(42.dp))
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(item.title.ifBlank { item.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        item.artist,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                Icon(Icons.Rounded.Add, "Add to queue", tint = MaterialTheme.colorScheme.primary)
                             }
-                            Icon(Icons.Rounded.Add, "Add to queue", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
