@@ -1,6 +1,5 @@
 package com.auralis.app.ui.home
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +43,7 @@ import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.LocalDownloadActions
 import com.auralis.app.ui.glass.GlassMenu
+import com.auralis.app.ui.motion.pressClickable
 
 /** Paged columns of four song rows (or four compact 16:9 video rows). */
 @Composable
@@ -133,13 +133,13 @@ private fun SongRow(
     var menu by remember(track.id) { mutableStateOf(false) }
     val title = track.title.ifBlank { track.displayName }
     val subtitle = remember(track) {
-        listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · ")
+        listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" Â· ")
     }
     Row(
         Modifier
             .fillMaxWidth()
             .height(HomeDimens.SongRowHeight)
-            .clickable(role = Role.Button, onClick = { onPlay(track) }),
+            .pressClickable(role = Role.Button, onClick = { onPlay(track) }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkImage(
@@ -208,7 +208,7 @@ private fun CompactVideoRow(
         Modifier
             .fillMaxWidth()
             .height(HomeDimens.SongRowHeight)
-            .clickable(role = Role.Button, onClick = { onPlay(track) }),
+            .pressClickable(role = Role.Button, onClick = { onPlay(track) }),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkImage(

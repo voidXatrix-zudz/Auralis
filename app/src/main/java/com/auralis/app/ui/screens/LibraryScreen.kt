@@ -57,6 +57,8 @@ import com.auralis.app.ui.components.AccountAvatar
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.ArtistAvatar
 import com.auralis.app.ui.components.LiveDot
+import com.auralis.app.ui.motion.pressClickable
+import androidx.compose.foundation.layout.Box
 
 /** The three persisted library orderings. */
 enum class LibrarySortOption(val id: String, val label: String) {
@@ -518,14 +520,16 @@ fun LibraryScreen(
                         }
                     } else {
                         items(playlistRows, key = { it.key }) { row ->
-                            LibraryPlaylistRowItem(
-                                row = row,
-                                onOpen = { openPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
-                                onPlay = { row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist) },
-                                onShuffle = { row.localPlaylistId?.let(onShufflePlaylist) },
-                                onRename = { renameTarget = row },
-                                onDelete = { deleteTarget = row },
-                            )
+                            Box(Modifier.animateItem()) {
+                                LibraryPlaylistRowItem(
+                                    row = row,
+                                    onOpen = { openPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
+                                    onPlay = { row.localPlaylistId?.let(onPlayPlaylist) ?: row.ytPlaylist?.let(onPlayYouTubePlaylist) },
+                                    onShuffle = { row.localPlaylistId?.let(onShufflePlaylist) },
+                                    onRename = { renameTarget = row },
+                                    onDelete = { deleteTarget = row },
+                                )
+                            }
                         }
                     }
                 }
@@ -612,7 +616,7 @@ private fun LibraryTileRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).pressClickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LibraryTileArt(tile.type, Modifier.size(64.dp))
@@ -637,7 +641,7 @@ private fun LibraryTileCard(
     livePulse: Long = 0L,
     onClick: () -> Unit,
 ) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(8.dp)) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).pressClickable(onClick = onClick).padding(8.dp)) {
         LibraryTileArt(tile.type, Modifier.fillMaxWidth().aspectRatio(1f))
         Text(tile.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -679,7 +683,7 @@ private fun LibraryPlaylistRowItem(
     onDelete: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpen).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).pressClickable(onClick = onOpen).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlaylistMosaic(row, Modifier.size(64.dp))
@@ -701,7 +705,7 @@ private fun LibraryPlaylistCard(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpen).padding(8.dp)) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).pressClickable(onClick = onOpen).padding(8.dp)) {
         PlaylistMosaic(row, Modifier.fillMaxWidth().aspectRatio(1f))
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
@@ -783,14 +787,16 @@ private fun AlbumsList(tracks: List<Track>, onPlayAlbum: (List<Track>) -> Unit, 
     }
     LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         items(albums.entries.toList(), key = { it.key }) { entry ->
-            val ordered = entry.value
-            Row(Modifier.fillMaxWidth().clickable { onPlayAlbum(ordered) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtworkImage(ordered.first(), Modifier.size(56.dp))
-                Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                    Text(entry.key, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    Text("${ordered.first().albumArtist} · ${ordered.size} songs", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.animateItem()) {
+                val ordered = entry.value
+                Row(Modifier.fillMaxWidth().pressClickable { onPlayAlbum(ordered) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ArtworkImage(ordered.first(), Modifier.size(56.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                        Text(entry.key, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                        Text("${ordered.first().albumArtist} · ${ordered.size} songs", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { onQueueAlbum(ordered) }) { Icon(Icons.Rounded.QueueMusic, "Add album to queue", tint = MaterialTheme.colorScheme.primary) }
                 }
-                IconButton(onClick = { onQueueAlbum(ordered) }) { Icon(Icons.Rounded.QueueMusic, "Add album to queue", tint = MaterialTheme.colorScheme.primary) }
             }
         }
     }

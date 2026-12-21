@@ -359,12 +359,14 @@ fun GlassLibraryScreen(
                         items(artistFilterRows, key = { "artist-filter:" + (it.browseId ?: it.name) }) { artist -> LibraryArtistRow(artist) }
                     LibraryFilter.ALBUMS ->
                         items(albumGroups, key = { "album:" + it.first }) { (albumName, ordered) ->
-                            LibraryFlatRow(
-                                title = albumName,
-                                subtitle = "${ordered.first().albumArtist} · ${ordered.size} songs",
-                                onClick = { onPlayAlbum(ordered) },
-                                trailing = { GlassIconAction(Icons.Rounded.QueueMusic, "Add album to queue", { onQueueAlbum(ordered) }, tint = LibraryPalette.TextSecondary) },
-                            ) { GlassArtwork(ordered.first(), Modifier.fillMaxSize(), 10.dp) }
+                            Box(Modifier.animateItem()) {
+                                LibraryFlatRow(
+                                    title = albumName,
+                                    subtitle = "${ordered.first().albumArtist} · ${ordered.size} songs",
+                                    onClick = { onPlayAlbum(ordered) },
+                                    trailing = { GlassIconAction(Icons.Rounded.QueueMusic, "Add album to queue", { onQueueAlbum(ordered) }, tint = LibraryPalette.TextSecondary) },
+                                ) { GlassArtwork(ordered.first(), Modifier.fillMaxSize(), 10.dp) }
+                            }
                         }
                     else -> {
                         val showTiles = filter == null
@@ -458,13 +460,15 @@ fun GlassLibraryScreen(
                             }
                         } else {
                             items(playlistRows, key = { it.key }) { row ->
-                                LibraryFlatRow(
-                                    title = row.name,
-                                    subtitle = "Playlist • ${row.owner}",
-                                    onClick = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
-                                    onLongClick = { itemSheet = row },
-                                    trailing = { GlassIconAction(Icons.Rounded.MoreVert, "More actions for ${row.name}", { itemSheet = row }) },
-                                ) { GlassPlaylistMosaic(row, Modifier.fillMaxSize()) }
+                                Box(Modifier.animateItem()) {
+                                    LibraryFlatRow(
+                                        title = row.name,
+                                        subtitle = "Playlist • ${row.owner}",
+                                        onClick = { glassOpenPlaylist(row, onOpenPlaylist, onOpenYouTubePlaylist) },
+                                        onLongClick = { itemSheet = row },
+                                        trailing = { GlassIconAction(Icons.Rounded.MoreVert, "More actions for ${row.name}", { itemSheet = row }) },
+                                    ) { GlassPlaylistMosaic(row, Modifier.fillMaxSize()) }
+                                }
                             }
                         }
                         if (showTiles && followedShown.isNotEmpty()) {

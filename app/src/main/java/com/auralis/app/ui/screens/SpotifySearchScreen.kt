@@ -80,6 +80,7 @@ import com.auralis.app.ui.components.LocalDownloadActions
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import com.auralis.app.ui.motion.pressClickable
 
 // Flat, plain surfaces on purpose: no glass, blur or tint anywhere on this screen.
 private val SpField = Color(0xFF2A2A2A)
@@ -432,18 +433,20 @@ fun SpotifySearchScreen(
                 }
                 when {
                     youtubeResults.isNotEmpty() -> items(youtubeResults, key = { it.id }) { track ->
-                        SpTrackRow(
-                            track = track,
-                            current = track.id == currentId,
-                            favorite = track.id in favorites,
-                            resolving = track.id == youtubeResolvingId,
-                            onClick = { rememberPick(track); onPlayYouTube(track) },
-                            onFavorite = onFavorite,
-                            onQueue = onQueue,
-                            onPlayNext = onPlayNext,
-                            playlists = playlists,
-                            onAddToPlaylist = onAddToPlaylist,
-                        )
+                        Box(Modifier.animateItem()) {
+                            SpTrackRow(
+                                track = track,
+                                current = track.id == currentId,
+                                favorite = track.id in favorites,
+                                resolving = track.id == youtubeResolvingId,
+                                onClick = { rememberPick(track); onPlayYouTube(track) },
+                                onFavorite = onFavorite,
+                                onQueue = onQueue,
+                                onPlayNext = onPlayNext,
+                                playlists = playlists,
+                                onAddToPlaylist = onAddToPlaylist,
+                            )
+                        }
                     }
                     youtubeLoading -> if (suggestions.isEmpty()) item(key = "loading") {
                         Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
@@ -463,18 +466,20 @@ fun SpotifySearchScreen(
                     item(key = "none-local") { SpMessage("No results found for “$q”", "Nothing in your library matches.") }
                 } else {
                     items(found, key = { it.id }) { track ->
-                        SpTrackRow(
-                            track = track,
-                            current = track.id == currentId,
-                            favorite = track.id in favorites,
-                            resolving = false,
-                            onClick = { rememberPick(track); onPlay(track) },
-                            onFavorite = onFavorite,
-                            onQueue = onQueue,
-                            onPlayNext = onPlayNext,
-                            playlists = playlists,
-                            onAddToPlaylist = onAddToPlaylist,
-                        )
+                        Box(Modifier.animateItem()) {
+                            SpTrackRow(
+                                track = track,
+                                current = track.id == currentId,
+                                favorite = track.id in favorites,
+                                resolving = false,
+                                onClick = { rememberPick(track); onPlay(track) },
+                                onFavorite = onFavorite,
+                                onQueue = onQueue,
+                                onPlayNext = onPlayNext,
+                                playlists = playlists,
+                                onAddToPlaylist = onAddToPlaylist,
+                            )
+                        }
                     }
                 }
             }
@@ -488,7 +493,7 @@ private fun SpChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(CircleShape)
             .background(if (selected) SpGreen else SpField)
-            .clickable(onClick = onClick)
+            .pressClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Text(label, color = if (selected) Color.Black else SpTitle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -515,7 +520,7 @@ private fun SpSuggestion(text: String, typed: String, onClick: () -> Unit, onFil
         }
     }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 4.dp),
+        Modifier.fillMaxWidth().pressClickable(onClick = onClick).padding(start = 20.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Search, null, tint = SpTitle, modifier = Modifier.size(22.dp))
@@ -535,7 +540,7 @@ private fun SpRow(
     trailing: @Composable () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().pressClickable(onClick = onClick).padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         art()

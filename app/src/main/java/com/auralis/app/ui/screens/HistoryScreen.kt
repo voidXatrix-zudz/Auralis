@@ -1,6 +1,5 @@
 package com.auralis.app.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -42,6 +41,7 @@ import com.auralis.app.ui.metadata.MetadataFillEffect
 import com.auralis.app.ui.metadata.MetadataSkeleton
 import com.auralis.app.ui.metadata.displayTitle
 import com.auralis.app.ui.theme.LocalThemeStyle
+import com.auralis.app.ui.motion.pressClickable
 
 /**
  * One merged history: local library songs and streamed YouTube songs, newest first. Only plays of
@@ -102,40 +102,42 @@ fun HistoryScreen(
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(entries, key = { "${it.track.id}:${it.playedAt}" }) { entry ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onPlay(entry) }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ArtworkImage(entry.track, Modifier.size(48.dp))
-                        Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                            if (entry.track.needsMetadataFill && entry.track.id !in settledMetadata) {
-                                MetadataSkeleton(widthFraction = 0.62f, height = 14.dp)
-                                Spacer(Modifier.height(6.dp))
-                                MetadataSkeleton(widthFraction = 0.42f, height = 11.dp, alpha = 0.12f)
-                            } else {
-                                Text(
-                                    entry.track.displayTitle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (entry.track.id == currentId) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    entry.track.artist.ifBlank { "Unknown artist" },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    Box(Modifier.animateItem()) {
+                        Row(
+                            Modifier.fillMaxWidth().pressClickable { onPlay(entry) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ArtworkImage(entry.track, Modifier.size(48.dp))
+                            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                                if (entry.track.needsMetadataFill && entry.track.id !in settledMetadata) {
+                                    MetadataSkeleton(widthFraction = 0.62f, height = 14.dp)
+                                    Spacer(Modifier.height(6.dp))
+                                    MetadataSkeleton(widthFraction = 0.42f, height = 11.dp, alpha = 0.12f)
+                                } else {
+                                    Text(
+                                        entry.track.displayTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (entry.track.id == currentId) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        entry.track.artist.ifBlank { "Unknown artist" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
+                            Text(
+                                timeAgo(entry.playedAt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Text(
-                            timeAgo(entry.playedAt),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }

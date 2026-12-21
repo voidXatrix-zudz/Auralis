@@ -71,6 +71,7 @@ import com.auralis.app.ui.performance.LocalPerformanceProfile
 import com.auralis.app.ui.performance.LocalPerformanceReason
 import com.auralis.app.ui.theme.Accents
 import kotlin.math.roundToInt
+import com.auralis.app.ui.motion.pressClickable
 
 @Composable
 fun SettingsScreen(
@@ -438,7 +439,7 @@ private fun updateSubtitle(checking: Boolean, status: String?, version: String?)
 @Composable
 private fun ToolRow(label: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).pressClickable(role = Role.Button, onClick = onClick)
             .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

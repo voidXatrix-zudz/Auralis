@@ -1,6 +1,5 @@
 package com.auralis.app.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,8 @@ import com.auralis.app.ui.PlaylistItem
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.glass.GlassPlaylistDetailScreen
 import com.auralis.app.ui.theme.LocalThemeStyle
+import com.auralis.app.ui.motion.pressClickable
+import com.auralis.app.ui.motion.staggeredEntrance
 
 /** One local playlist: play, reorder, remove, rename and delete; mixes local and YouTube songs. */
 @Composable
@@ -81,19 +82,21 @@ fun PlaylistDetailScreen(
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 itemsIndexed(items, key = { _, item -> "${item.remote}:${item.entryId}" }) { index, item ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onPlayIndex(index) }.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = if (item.track.id == currentId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        ArtworkImage(item.track, Modifier.size(44.dp))
-                        Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
-                            Text(item.track.title.ifBlank { item.track.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            Text(item.track.artist.ifBlank { "Unknown artist" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.animateItem().staggeredEntrance(index, enabled = index < 10)) {
+                        Row(
+                            Modifier.fillMaxWidth().pressClickable { onPlayIndex(index) }.padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = if (item.track.id == currentId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            ArtworkImage(item.track, Modifier.size(44.dp))
+                            Column(Modifier.weight(1f).padding(start = 10.dp, end = 4.dp)) {
+                                Text(item.track.title.ifBlank { item.track.displayName }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                                Text(item.track.artist.ifBlank { "Unknown artist" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { onMove(item, -1) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, "Move up") }
+                            IconButton(onClick = { onMove(item, 1) }, enabled = index < items.lastIndex) { Icon(Icons.Rounded.ArrowDownward, "Move down") }
+                            IconButton(onClick = { onRemove(item) }) { Icon(Icons.Rounded.Close, "Remove from playlist") }
                         }
-                        IconButton(onClick = { onMove(item, -1) }, enabled = index > 0) { Icon(Icons.Rounded.ArrowUpward, "Move up") }
-                        IconButton(onClick = { onMove(item, 1) }, enabled = index < items.lastIndex) { Icon(Icons.Rounded.ArrowDownward, "Move down") }
-                        IconButton(onClick = { onRemove(item) }) { Icon(Icons.Rounded.Close, "Remove from playlist") }
                     }
                 }
             }
@@ -112,7 +115,7 @@ fun PlaylistDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("Delete playlist?") },
-            text = { Text("“$playlistName” will be removed. Your songs stay in the library.") },
+            text = { Text("â€œ$playlistNameâ€ will be removed. Your songs stay in the library.") },
             confirmButton = { TextButton(onClick = { onDelete(); confirmingDelete = false }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } },
         )

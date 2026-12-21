@@ -1,7 +1,6 @@
 package com.auralis.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -61,6 +60,7 @@ import com.auralis.app.ui.home.orderHomeRows
 import com.auralis.app.ui.home.rememberHomeStyle
 import com.auralis.app.ui.home.toHomeRowUi
 import com.auralis.app.ui.performance.LocalPerformanceProfile
+import com.auralis.app.ui.motion.pressClickable
 
 /**
  * AURALIS Home for the YouTube-powered feed, shown for both themes.
@@ -271,7 +271,9 @@ private fun CollectionSheet(
             )
             else -> LazyColumn(Modifier.heightIn(max = 460.dp)) {
                 items(tracks, key = { it.id }) { track ->
-                    CollectionRow(track, onPlayTrack, onLike)
+                    Box(Modifier.animateItem()) {
+                        CollectionRow(track, onPlayTrack, onLike)
+                    }
                 }
             }
         }
@@ -284,7 +286,7 @@ private fun CollectionRow(track: Track, onPlay: (Track) -> Unit, onLike: (Track)
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onPlay(track) }
+            .pressClickable { onPlay(track) }
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

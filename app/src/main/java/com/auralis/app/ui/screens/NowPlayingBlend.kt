@@ -227,6 +227,8 @@ import com.auralis.ui.nowplaying.lyrics.rememberLyricClock
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.auralis.app.ui.motion.pressScale
+import androidx.compose.foundation.LocalIndication
 
 /** Which middle panel, if any, is expanded. One at a time; all share the same header morph. */
 private enum class NowPlayingPanel { NONE, LYRICS, QUEUE }
@@ -1606,10 +1608,30 @@ private fun GlassCircleButton(
     onClick: () -> Unit,
     size: Dp = 48.dp,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val reduceMotion = com.auralis.app.ui.glass.rememberReduceMotion()
+    // The icon pops when it swaps (the favourite star filling in), but not when the button first appears.
+    val pop = remember { Animatable(1f) }
+    var shownIcon by remember { mutableStateOf(icon) }
+    LaunchedEffect(icon) {
+        if (icon != shownIcon) {
+            shownIcon = icon
+            if (!reduceMotion) {
+                pop.snapTo(0.6f)
+                pop.animateTo(1f, AuralisMotion.springPress)
+            }
+        }
+    }
     Box(
         Modifier
             .size(size)
-            .clickable(role = Role.Button, onClick = onClick),
+            .pressScale(source, pressedScale = 0.9f)
+            .clickable(
+                interactionSource = source,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -1622,7 +1644,12 @@ private fun GlassCircleButton(
                 icon,
                 description,
                 tint = Color.White,
-                modifier = Modifier.size(if (size <= 40.dp) 18.dp else 20.dp),
+                modifier = Modifier
+                    .size(if (size <= 40.dp) 18.dp else 20.dp)
+                    .graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                    },
             )
         }
     }

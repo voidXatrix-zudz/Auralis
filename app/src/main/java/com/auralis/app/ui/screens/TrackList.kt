@@ -5,7 +5,6 @@ import com.auralis.app.ui.theme.LocalThemeStyle
 import com.auralis.app.ui.glass.GlassTrackRows
 import com.auralis.app.ui.glass.GlassMenu
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +28,7 @@ import com.auralis.app.domain.model.Track
 import com.auralis.app.data.db.PlaylistEntity
 import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.components.LocalDownloadActions
+import com.auralis.app.ui.motion.pressClickable
 
 @Composable fun TrackRows(tracks:List<Track>,favorites:Set<String>,currentId:String?,onPlay:(Track)->Unit,onFavorite:(Track)->Unit,playlists:List<PlaylistEntity> = emptyList(),onAddToPlaylist:(Long,Track)->Unit = { _,_ -> },modifier:Modifier=Modifier,onQueue:(Track)->Unit = {},onPlayNext:(Track)->Unit = onQueue,resolvingId:String? = null,downloadedIds:Set<String> = emptySet(),onDownload:(Track)->Unit = {},onDeleteDownload:(Track)->Unit = {}) {
     if (LocalThemeStyle.current == ThemeStyle.GLASSMORPHIC) {
@@ -37,7 +37,7 @@ import com.auralis.app.ui.components.LocalDownloadActions
     }
     val dl = LocalDownloadActions.current
     if(tracks.isEmpty()) { Box(modifier.fillMaxWidth().padding(36.dp),contentAlignment=Alignment.Center){Text("No matching songs.",color=MaterialTheme.colorScheme.onSurfaceVariant)};return }
-    LazyColumn(modifier=modifier,contentPadding=PaddingValues(bottom=24.dp)) { items(tracks,key={it.id}) { track -> Row(Modifier.fillMaxWidth().animateItem().clickable{onPlay(track)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+    LazyColumn(modifier=modifier,contentPadding=PaddingValues(bottom=24.dp)) { items(tracks,key={it.id}) { track -> Row(Modifier.fillMaxWidth().animateItem().pressClickable{onPlay(track)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
         IconButton(onClick={onPlay(track)}) {
             if (resolvingId == track.id) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             else Icon(Icons.Rounded.PlayArrow,contentDescription="Play ${track.title}",tint=if(track.id==currentId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

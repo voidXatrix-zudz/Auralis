@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.auralis.app.ui.PlaylistItem
 import com.auralis.app.ui.components.LocalDockBottomInset
 import com.auralis.app.ui.theme.GlassTokens
+import com.auralis.app.ui.motion.staggeredEntrance
 
 /** Glassmorphic playlist detail: frosted rows with reorder/remove, rename and delete. */
 @Composable
@@ -74,32 +75,34 @@ fun GlassPlaylistDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(items, key = { _, item -> "${item.remote}:${item.entryId}" }) { index, item ->
-                    GlassPanel(
-                        Modifier.fillMaxWidth(),
-                        RoundedCornerShape(GlassTokens.RadiusMd),
-                        onClick = { onPlayIndex(index) },
-                    ) {
-                        Row(Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            GlassArtwork(item.track, Modifier.size(52.dp), 16.dp)
-                            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
-                                Text(
-                                    item.track.title.ifBlank { item.track.displayName },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (item.track.id == currentId) GlassTokens.Violet else MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    item.track.artist.ifBlank { "Unknown artist" },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    Box(Modifier.animateItem().staggeredEntrance(index, enabled = index < 10)) {
+                        GlassPanel(
+                            Modifier.fillMaxWidth(),
+                            RoundedCornerShape(GlassTokens.RadiusMd),
+                            onClick = { onPlayIndex(index) },
+                        ) {
+                            Row(Modifier.padding(start = 10.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                GlassArtwork(item.track, Modifier.size(52.dp), 16.dp)
+                                Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                                    Text(
+                                        item.track.title.ifBlank { item.track.displayName },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (item.track.id == currentId) GlassTokens.Violet else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        item.track.artist.ifBlank { "Unknown artist" },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                GlassIconAction(Icons.Rounded.ArrowUpward, "Move up", { onMove(item, -1) }, enabled = index > 0, tint = GlassTokens.Silver)
+                                GlassIconAction(Icons.Rounded.ArrowDownward, "Move down", { onMove(item, 1) }, enabled = index < items.lastIndex, tint = GlassTokens.Silver)
+                                GlassIconAction(Icons.Rounded.Close, "Remove from playlist", { onRemove(item) }, tint = GlassTokens.Silver)
                             }
-                            GlassIconAction(Icons.Rounded.ArrowUpward, "Move up", { onMove(item, -1) }, enabled = index > 0, tint = GlassTokens.Silver)
-                            GlassIconAction(Icons.Rounded.ArrowDownward, "Move down", { onMove(item, 1) }, enabled = index < items.lastIndex, tint = GlassTokens.Silver)
-                            GlassIconAction(Icons.Rounded.Close, "Remove from playlist", { onRemove(item) }, tint = GlassTokens.Silver)
                         }
                     }
                 }

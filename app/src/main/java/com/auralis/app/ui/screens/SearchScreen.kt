@@ -3,7 +3,6 @@ package com.auralis.app.ui.screens
 import com.auralis.app.domain.model.ThemeStyle
 import com.auralis.app.ui.theme.LocalThemeStyle
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.auralis.app.data.db.PlaylistEntity
 import com.auralis.app.domain.model.MusicSource
 import com.auralis.app.domain.model.Track
+import com.auralis.app.ui.motion.pressClickable
 
 /**
  * One Search screen, two sources. [Local] keeps the library matching rules; [YouTube] forwards
@@ -192,7 +192,7 @@ fun SearchScreen(
                 }
                 youtubeResults.isEmpty() -> SearchHint(
                     title = "No YouTube results",
-                    body = "Nothing matches “$normalizedQuery”. Try a different spelling.",
+                    body = "Nothing matches â€œ$normalizedQueryâ€. Try a different spelling.",
                 )
                 else -> TrackRows(
                     tracks = youtubeResults,
@@ -255,31 +255,33 @@ private fun RecentSearches(
         }
         LazyColumn {
             items(queries, key = { it.lowercase() }) { item ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPick(item) }.padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.History,
-                        null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        item,
-                        Modifier.weight(1f).padding(vertical = 14.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    IconButton(onClick = { onDelete(item) }) {
+                Box(Modifier.animateItem()) {
+                    Row(
+                        Modifier.fillMaxWidth().pressClickable { onPick(item) }.padding(start = 16.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(
-                            Icons.Rounded.Close,
-                            "Remove “$item” from recent searches",
+                            Icons.Rounded.History,
+                            null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            item,
+                            Modifier.weight(1f).padding(vertical = 14.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        IconButton(onClick = { onDelete(item) }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                "Remove â€œ$itemâ€ from recent searches",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }

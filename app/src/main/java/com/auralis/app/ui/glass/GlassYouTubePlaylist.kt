@@ -1,7 +1,6 @@
 package com.auralis.app.ui.glass
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +41,7 @@ import com.auralis.app.core.formatDuration
 import com.auralis.app.domain.model.Track
 import com.auralis.app.ui.components.LocalDockBottomInset
 import com.auralis.app.ui.theme.GlassTokens
+import com.auralis.app.ui.motion.staggeredEntrance
 
 /** Glassmorphic YouTube playlist/album detail page. */
 @Composable
@@ -85,7 +85,7 @@ fun GlassYouTubePlaylistScreen(
                     GlassHeader(title.ifBlank { "Playlist" })
                     Text(
                         listOfNotNull(owner.ifBlank { null }, if (loaded) "${tracks.size} songs" else null)
-                            .joinToString(" · "),
+                            .joinToString(" Â· "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = GlassTokens.SilverMuted,
                     )
@@ -118,16 +118,18 @@ fun GlassYouTubePlaylistScreen(
             loaded && tracks.isEmpty() -> item {
                 GlassEmptyState("No songs", "This playlist has no songs to play.", Modifier.fillMaxWidth())
             }
-            else -> itemsIndexed(tracks, key = { _, track -> track.id }) { _, track ->
-                GlassPlaylistRow(
-                    track = track,
-                    playing = track.id == currentId,
-                    favorite = track.id in favorites,
-                    onPlay = { onPlay(track) },
-                    onFavorite = { onFavorite(track) },
-                    onPlayNext = { onPlayNext(track) },
-                    onQueue = { onQueue(track) },
-                )
+            else -> itemsIndexed(tracks, key = { _, track -> track.id }) { rowIndex, track ->
+                Box(Modifier.animateItem().staggeredEntrance(rowIndex, enabled = rowIndex < 10)) {
+                    GlassPlaylistRow(
+                        track = track,
+                        playing = track.id == currentId,
+                        favorite = track.id in favorites,
+                        onPlay = { onPlay(track) },
+                        onFavorite = { onFavorite(track) },
+                        onPlayNext = { onPlayNext(track) },
+                        onQueue = { onQueue(track) },
+                    )
+                }
             }
         }
     }

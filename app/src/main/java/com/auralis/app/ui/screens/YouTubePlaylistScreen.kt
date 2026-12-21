@@ -1,7 +1,6 @@
 package com.auralis.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +46,8 @@ import com.auralis.app.ui.components.ArtworkImage
 import com.auralis.app.ui.glass.GlassYouTubePlaylistScreen
 import com.auralis.app.ui.glass.GlassMenu
 import com.auralis.app.ui.theme.LocalThemeStyle
+import com.auralis.app.ui.motion.pressClickable
+import com.auralis.app.ui.motion.staggeredEntrance
 
 /**
  * A YouTube Music playlist/album page. Opening a card lands here; nothing plays until the user taps
@@ -100,7 +101,7 @@ fun YouTubePlaylistScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         listOfNotNull(owner.ifBlank { null }, if (loaded) "${tracks.size} songs" else null)
-                            .joinToString(" · "),
+                            .joinToString(" Â· "),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -143,16 +144,18 @@ fun YouTubePlaylistScreen(
                     Text("No songs", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            else -> itemsIndexed(tracks, key = { _, track -> track.id }) { _, track ->
-                YouTubePlaylistRow(
-                    track = track,
-                    playing = track.id == currentId,
-                    favorite = track.id in favorites,
-                    onPlay = { onPlay(track) },
-                    onFavorite = { onFavorite(track) },
-                    onPlayNext = { onPlayNext(track) },
-                    onQueue = { onQueue(track) },
-                )
+            else -> itemsIndexed(tracks, key = { _, track -> track.id }) { rowIndex, track ->
+                Box(Modifier.animateItem().staggeredEntrance(rowIndex, enabled = rowIndex < 10)) {
+                    YouTubePlaylistRow(
+                        track = track,
+                        playing = track.id == currentId,
+                        favorite = track.id in favorites,
+                        onPlay = { onPlay(track) },
+                        onFavorite = { onFavorite(track) },
+                        onPlayNext = { onPlayNext(track) },
+                        onQueue = { onQueue(track) },
+                    )
+                }
             }
         }
     }
@@ -170,7 +173,7 @@ private fun YouTubePlaylistRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().pressClickable(onClick = onPlay).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ArtworkImage(track, Modifier.size(48.dp))

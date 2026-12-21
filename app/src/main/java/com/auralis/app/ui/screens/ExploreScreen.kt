@@ -2,7 +2,6 @@ package com.auralis.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +44,7 @@ import com.auralis.app.ui.explore.ExploreMood
 import com.auralis.app.ui.explore.ExploreMoods
 import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.app.ui.theme.LocalThemeStyle
+import com.auralis.app.ui.motion.pressClickable
 
 /**
  * The Explore tab: a large title over a two-column grid of rounded mood tiles. Tapping a tile opens
@@ -99,7 +99,7 @@ private fun MoodTile(mood: ExploreMood, onClick: () -> Unit, modifier: Modifier 
             .clip(shape)
             .background(mood.shade)
             .border(1.dp, if (glass) GlassTokens.Cream14 else Color.White.copy(alpha = 0.08f), shape)
-            .clickable(onClick = onClick),
+            .pressClickable(onClick = onClick),
     ) {
         // Darker tinted right side; the accent bleeds in softly from the strip.
         Box(
@@ -182,7 +182,7 @@ fun ExploreMoodScreen(
                 )
                 Text(
                     when {
-                        state.loading -> "Loading songs…"
+                        state.loading -> "Loading songsâ€¦"
                         state.error != null -> "Couldn't load"
                         else -> "${state.tracks.size} songs"
                     },
