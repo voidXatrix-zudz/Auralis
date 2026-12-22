@@ -44,7 +44,7 @@ class DownloadManager(private val context: Context) {
         runCatching {
             ensureChannel(context)
             val videoId = track.remoteId ?: track.id.removePrefix(YOUTUBE_TRACK_PREFIX)
-            if (videoId.isBlank() || DownloadGraph.container?.database?.downloadDao() == null) return
+            if (!isSafeVideoId(videoId) || DownloadGraph.container?.database?.downloadDao() == null) return
             val data = workDataOf(
                 KEY_VIDEO_ID to videoId,
                 KEY_TITLE to track.title,
@@ -68,8 +68,12 @@ class DownloadManager(private val context: Context) {
         val container = DownloadGraph.container ?: return
         val entry = container.database.downloadDao().get(videoId) ?: return
         withContext(Dispatchers.IO) {
-            runCatching { File(entry.filePath).delete() }
-            entry.artPath?.let { runCatching { File(it).delete() } }
+            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "AURALIS")
+            // Only files inside the download folder may be removed; the row is deleted either way.
+            listOfNotNull(entry.filePath, entry.artPath)
+                .map(::File)
+                .filter { isDirectChild(it, dir) }
+                .forEach { file -> runCatching { file.delete() } }
         }
         container.database.downloadDao().delete(videoId)
     }
@@ -123,6 +127,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result = try {
         slots.withPermit {
         val videoId = inputData.getString(DownloadManager.KEY_VIDEO_ID) ?: return@withPermit Result.failure()
+        if (!isSafeVideoId(videoId)) return@withPermit Result.failure()
         val container = DownloadGraph.container ?: return@withPermit Result.failure()
         val dao = container.database.downloadDao()
         if (dao.exists(videoId)) return@withPermit Result.success()
@@ -140,6 +145,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             val base = sanitize(if (artist.isBlank()) title else "$artist - $title")
             // Deterministic part file keyed by video id so a cancelled/failed attempt can resume.
             val part = File(dir, ".$videoId.part")
+            check(isDirectChild(part, dir)) { "Download path escapes the music folder" }
             val outcome = withContext(Dispatchers.IO) {
                 ChunkedDownloader(http, UA).download(
                     urls = resolved.candidates.ifEmpty { listOf(resolved.url) },
