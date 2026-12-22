@@ -15,6 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,6 +48,20 @@ class YouTubeJsEngine(
     private val jsDispatcher: CoroutineDispatcher = jsThread.asCoroutineDispatcher()
 
     private val initLock = Mutex()
+
+    /** Shares the app's connection pool; the interceptor re-checks every redirect hop. */
+    private val guardedHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (!JsFetchPolicy.isAllowedUrl(url.isHttps, url.host, url.port)) {
+                    throw IOException("Blocked redirect")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
 
     /**
      * Serialises evaluations. QuickJS contexts are single-threaded and not re-entrant, while
@@ -252,10 +268,13 @@ class YouTubeJsEngine(
     private suspend fun nativeFetch(payload: String): String = withContext(kotlinx.coroutines.Dispatchers.IO) {
         try {
             val request = JSONObject(payload)
-            val url = request.getString("url")
+            val url = request.getString("url").toHttpUrlOrNull()
+                ?.takeIf { JsFetchPolicy.isAllowedUrl(it.isHttps, it.host, it.port) }
+                ?: throw IOException("Blocked URL")
             val method = request.optString("method", "GET").uppercase()
             val bodyText = if (request.has("body") && !request.isNull("body")) request.optString("body") else null
             val headers = request.optJSONObject("headers")
+            if (!JsFetchPolicy.isAllowedMethod(method)) throw IOException("Blocked method")
 
             val builder = Request.Builder().url(url)
             var hasUserAgent = false
@@ -274,15 +293,17 @@ class YouTubeJsEngine(
             }
             if (!hasUserAgent) builder.header("User-Agent", YOUTUBE_USER_AGENT)
 
-            val hasBody = method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE"
+            val hasBody = method == "POST"
             val okhttpRequest = if (hasBody) {
                 builder.method(method, (bodyText ?: "").toRequestBody(JSON_MEDIA))
             } else {
                 builder.method(method, null)
             }.build()
 
-            http.newCall(okhttpRequest).execute().use { response ->
-                val body = response.body.string()
+            guardedHttp.newCall(okhttpRequest).execute().use { response ->
+                val source = response.body.source()
+                if (source.request(JsFetchPolicy.MAX_BODY_BYTES + 1)) throw IOException("Response too large")
+                val body = source.readString(response.body.contentType()?.charset() ?: Charsets.UTF_8)
                 JSONObject().apply {
                     put("status", response.code)
                     put("statusText", response.message)
