@@ -45,6 +45,25 @@ fun parseSavedCookies(cookieHeader: String): List<SavedCookie> {
 fun savedCookieSetValue(cookie: SavedCookie): String =
     "${cookie.name}=${cookie.value}; Path=/; Secure"
 
+/** Cookies that only accounts.google.com owns. */
+private val ACCOUNTS_ONLY_COOKIE_NAMES = setOf("LSID", "__Host-1PLSID", "__Host-3PLSID", "__Host-GAPS")
+
+/** Google auth cookies that exist on both the .youtube.com and .google.com domains. */
+private val SHARED_AUTH_COOKIE_NAMES = setOf(
+    "SID", "HSID", "SSID", "APISID", "SAPISID", "SIDCC",
+    "__Secure-1PSID", "__Secure-3PSID",
+    "__Secure-1PAPISID", "__Secure-3PAPISID",
+    "__Secure-1PSIDTS", "__Secure-3PSIDTS",
+    "__Secure-1PSIDCC", "__Secure-3PSIDCC",
+)
+
+/** The origins one saved cookie may be restored to. */
+fun savedCookieInstallUrls(name: String): List<String> = when (name) {
+    in ACCOUNTS_ONLY_COOKIE_NAMES -> listOf("https://accounts.google.com/")
+    in SHARED_AUTH_COOKIE_NAMES -> YOUTUBE_COOKIE_INSTALL_URLS
+    else -> YOUTUBE_COOKIE_INSTALL_URLS.filter { it.endsWith(".youtube.com/") }
+}
+
 /** Hosts that own the restored session. Google's forms need the same cookies to skip the chooser. */
 val YOUTUBE_COOKIE_INSTALL_URLS = listOf(
     "https://music.youtube.com/",

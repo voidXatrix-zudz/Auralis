@@ -67,7 +67,7 @@ fun installYouTubeSavedCookies(cookieHeader: String): Int {
     if (cookies.isEmpty()) return 0
     val manager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return 0
     for (cookie in cookies) {
-        for (url in YOUTUBE_COOKIE_INSTALL_URLS) {
+        for (url in savedCookieInstallUrls(cookie.name)) {
             runCatching { manager.setCookie(url, savedCookieSetValue(cookie)) }
         }
     }

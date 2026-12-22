@@ -54,6 +54,16 @@ class LoginFlowTest {
     }
 
     @Test
+    fun `restored cookies stay on the hosts that own them`() {
+        assertEquals(4, savedCookieInstallUrls("SAPISID").size)
+        assertEquals(listOf("https://accounts.google.com/"), savedCookieInstallUrls("__Host-GAPS"))
+        assertEquals(
+            listOf("https://music.youtube.com/", "https://www.youtube.com/"),
+            savedCookieInstallUrls("LOGIN_INFO"),
+        )
+    }
+
+    @Test
     fun `only known session cookie names may be expired`() {
         listOf("SAPISID", "__Secure-3PAPISID", "__Secure-1PSIDTS", "SID", "LOGIN_INFO").forEach {
             assertTrue(it, isYouTubeSessionCookieName(it))
