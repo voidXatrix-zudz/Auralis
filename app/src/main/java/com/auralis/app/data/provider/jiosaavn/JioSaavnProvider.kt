@@ -370,7 +370,7 @@ class JioSaavnProvider(client: OkHttpClient) : MusicProvider<JioSaavnTrack> {
         val now = System.currentTimeMillis()
         cachedUrls[cacheKey]?.takeIf { it.expiresAt > now }
             ?.let { return@safeCall JioSaavnResolvedStream(it.url, it.bitrateKbps) }
-        val secure = jioSaavnHttpsUrlOrNull(decryptJioSaavnMediaUrl(track.encryptedMediaUrl))?.toString()
+        val secure = jioSaavnHttpsUrlOrNull(decryptJioSaavnMediaUrl(track.encryptedMediaUrl).orEmpty())?.toString()
             ?: run {
                 AppLog.w(TAG, "JioSaavn rejected unsafe media URL")
                 return@safeCall null
