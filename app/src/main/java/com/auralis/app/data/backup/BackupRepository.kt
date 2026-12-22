@@ -110,9 +110,7 @@ class BackupRepository(
 
     suspend fun restore(uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
         val text = context.contentResolver.openInputStream(uri)?.use { stream ->
-            val bytes = stream.readBytes()
-            if (bytes.size > MAX_BACKUP_BYTES) throw IllegalArgumentException("That backup is too large")
-            bytes.toString(Charsets.UTF_8)
+            stream.readBytesCapped(MAX_BACKUP_BYTES).toString(Charsets.UTF_8)
         } ?: throw IllegalArgumentException("The backup file could not be read")
         val root = runCatching { JSONObject(text) }
             .getOrElse { throw IllegalArgumentException("This is not a valid AURALIS backup") }
@@ -294,8 +292,17 @@ class BackupRepository(
     private fun settingsFromJson(json: JSONObject): AppSettings {
         val defaults = AppSettings()
         val gains = json.optJSONArray("eqGains")?.let { array ->
-            buildList { for (index in 0 until minOf(array.length(), 10)) add(array.optDouble(index, 0.0).toFloat()) }
+            buildList {
+                for (index in 0 until minOf(array.length(), 10)) {
+                    add(finiteFloat(array.optDouble(index, 0.0), 0f, -12f, 12f))
+                }
+            }
         }?.takeIf { it.size == 10 } ?: defaults.eqGains
+        // Same ranges SettingsRepository enforces on read; NaN would otherwise pass through coerceIn.
+        fun float(key: String, default: Float, min: Float, max: Float): Float =
+            finiteFloat(json.optDouble(key, default.toDouble()), default, min, max)
+        fun int(key: String, default: Int, min: Int, max: Int): Int =
+            json.optInt(key, default).coerceIn(min, max)
         return AppSettings(
             theme = json.optString("theme").let { name -> ThemeMode.entries.firstOrNull { it.name == name } ?: defaults.theme },
             accent = json.optString("accent", defaults.accent),
@@ -304,27 +311,32 @@ class BackupRepository(
             eqPreset = json.optString("eqPreset", defaults.eqPreset),
             eqGains = gains,
             eqBandLevels = json.optJSONArray("eqBandLevels")?.let { array ->
-                buildList { for (index in 0 until array.length()) add(array.optInt(index, 0)) }
+                buildList {
+                    for (index in 0 until minOf(array.length(), MAX_EQ_BANDS)) {
+                        // The effects engine narrows this again to the device's exact band range.
+                        add(array.optInt(index, 0).coerceIn(-MAX_BAND_MILLIBELS, MAX_BAND_MILLIBELS))
+                    }
+                }
             } ?: defaults.eqBandLevels,
             eqBandCount = json.optInt("eqBandCount", defaults.eqBandCount).coerceIn(0, 32),
-            preampDb = json.optDouble("preampDb", defaults.preampDb.toDouble()).toFloat().coerceIn(0f, 12f),
+            preampDb = float("preampDb", defaults.preampDb, 0f, 12f),
             limiterEnabled = json.optBoolean("limiterEnabled", defaults.limiterEnabled),
-            bassDb = json.optDouble("bassDb", defaults.bassDb.toDouble()).toFloat(),
+            bassDb = float("bassDb", defaults.bassDb, 0f, 12f),
             bassBoostEnabled = json.optBoolean("bassBoostEnabled", defaults.bassBoostEnabled),
             virtualizerEnabled = json.optBoolean("virtualizerEnabled", defaults.virtualizerEnabled),
-            virtualizerStrength = json.optInt("virtualizerStrength", defaults.virtualizerStrength),
-            speed = json.optDouble("speed", defaults.speed.toDouble()).toFloat(),
-            balance = json.optDouble("balance", defaults.balance.toDouble()).toFloat(),
-            volume = json.optDouble("volume", defaults.volume.toDouble()).toFloat(),
+            virtualizerStrength = int("virtualizerStrength", defaults.virtualizerStrength, 0, 1000),
+            speed = float("speed", defaults.speed, 0.5f, 2f),
+            balance = float("balance", defaults.balance, -1f, 1f),
+            volume = float("volume", defaults.volume, 0f, 1f),
             replayGain = json.optString("replayGain").let { name -> ReplayGainMode.entries.firstOrNull { it.name == name } ?: defaults.replayGain },
-            lyricSizeSp = json.optInt("lyricSizeSp", defaults.lyricSizeSp),
+            lyricSizeSp = int("lyricSizeSp", defaults.lyricSizeSp, 14, 40),
             lyricsAutoScroll = json.optBoolean("lyricsAutoScroll", defaults.lyricsAutoScroll),
             lyricsOffsetMs = json.optInt("lyricsOffsetMs", defaults.lyricsOffsetMs).coerceIn(-5_000, 5_000),
             performanceProfile = json.optString("performanceProfile").let { name -> PerformanceMode.entries.firstOrNull { it.name == name } ?: defaults.performanceProfile },
             gestureSeekEnabled = json.optBoolean("gestureSeekEnabled", defaults.gestureSeekEnabled),
             gestureSwipeEnabled = json.optBoolean("gestureSwipeEnabled", defaults.gestureSwipeEnabled),
-            doubleTapSeekSeconds = json.optInt("doubleTapSeekSeconds", defaults.doubleTapSeekSeconds),
-            crossfadeSeconds = json.optInt("crossfadeSeconds", defaults.crossfadeSeconds),
+            doubleTapSeekSeconds = int("doubleTapSeekSeconds", defaults.doubleTapSeekSeconds, 5, 60),
+            crossfadeSeconds = int("crossfadeSeconds", defaults.crossfadeSeconds, 0, 12),
             resumeOnOutputReconnect = json.optBoolean("resumeOnOutputReconnect", defaults.resumeOnOutputReconnect),
             carKeepScreenOn = json.optBoolean("carKeepScreenOn", defaults.carKeepScreenOn),
             themeStyle = json.optString("themeStyle").let { name ->
@@ -351,5 +363,7 @@ class BackupRepository(
         const val FORMAT = "auralis-backup"
         const val VERSION = 1
         const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
+        const val MAX_EQ_BANDS = 32
+        const val MAX_BAND_MILLIBELS = 3000
     }
 }

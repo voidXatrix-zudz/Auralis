@@ -15,6 +15,8 @@ data class ReleaseInfo(
     val pageUrl: String,
     val apkUrl: String?,
     val apkSize: Long,
+    /** SHA-256 GitHub publishes for the APK asset; null when the API sends none. */
+    val apkSha256: String? = null,
 )
 
 sealed interface UpdateCheck {
@@ -88,11 +90,14 @@ class UpdateChecker(private val currentVersionName: String) {
             val assets = json.optJSONArray("assets")
             var apkUrl: String? = null
             var apkSize = 0L
+            var apkSha256: String? = null
             for (index in 0 until (assets?.length() ?: 0)) {
                 val asset = assets?.optJSONObject(index) ?: continue
                 if (!asset.optString("name").endsWith(".apk", ignoreCase = true)) continue
-                apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+                apkUrl = asset.optString("browser_download_url")
+                    .takeIf { UpdateSecurity.trustedUrlOrNull(it) != null }
                 apkSize = asset.optLong("size")
+                apkSha256 = UpdateSecurity.sha256Of(asset.optString("digest"))
                 break
             }
 
@@ -100,9 +105,12 @@ class UpdateChecker(private val currentVersionName: String) {
                 tag = tag,
                 version = remote.toString(),
                 notes = json.optString("body").trim(),
-                pageUrl = json.optString("html_url").ifBlank { UpdateConfig.RELEASES_PAGE },
+                pageUrl = json.optString("html_url")
+                    .takeIf { UpdateSecurity.trustedUrlOrNull(it) != null }
+                    ?: UpdateConfig.RELEASES_PAGE,
                 apkUrl = apkUrl,
                 apkSize = apkSize,
+                apkSha256 = apkSha256,
             )
             return UpdateCheck.Available(release, current.toString())
         } catch (cancelled: InterruptedException) {

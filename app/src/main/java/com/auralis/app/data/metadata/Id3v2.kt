@@ -25,7 +25,7 @@ object Id3v2 {
         val end = (10 + header.size).coerceAtMost(data.size)
         var body = data.copyOfRange(10, end)
         if (header.unsynchronised) body = removeUnsynchronisation(body)
-        val frames = parseFrames(body, header.major)
+        val frames = parseFrames(body, header.major, header.extended)
         fun text(id: String): String = frames.firstOrNull { it.first == id }
             ?.let { decodeText(it.second) }.orEmpty().trim()
         val artwork = frames.filter { it.first == "APIC" }
@@ -51,7 +51,7 @@ object Id3v2 {
         val oldFrames = if (oldHeader != null && oldHeader.major >= 3) {
             var body = data.copyOfRange(10, (10 + oldHeader.size).coerceAtMost(data.size))
             if (oldHeader.unsynchronised) body = removeUnsynchronisation(body)
-            parseFrames(body, oldHeader.major)
+            parseFrames(body, oldHeader.major, oldHeader.extended)
         } else emptyList()
         val audioStart = oldHeader?.let { 10 + it.size + if (it.footer) 10 else 0 } ?: 0
         val audio = data.copyOfRange(audioStart.coerceAtMost(data.size), data.size)
@@ -94,7 +94,13 @@ object Id3v2 {
         return output.toByteArray()
     }
 
-    private data class Header(val major: Int, val size: Int, val unsynchronised: Boolean, val footer: Boolean)
+    private data class Header(
+        val major: Int,
+        val size: Int,
+        val unsynchronised: Boolean,
+        val footer: Boolean,
+        val extended: Boolean,
+    )
 
     private fun parseHeader(data: ByteArray): Header? {
         if (!hasTag(data) || data.size < 10) return null
@@ -102,17 +108,26 @@ object Id3v2 {
         val flags = data[5].toInt() and 0xFF
         val size = syncSafeValue(data, 6)
         if (size < 0 || 10 + size > data.size + 16) return null
-        return Header(major, size, flags and 0x80 != 0, flags and 0x10 != 0)
+        return Header(major, size, flags and 0x80 != 0, flags and 0x10 != 0, flags and 0x40 != 0)
     }
 
-    private fun parseFrames(body: ByteArray, major: Int): List<Pair<String, ByteArray>> {
+    private fun parseFrames(body: ByteArray, major: Int, hasExtendedHeader: Boolean): List<Pair<String, ByteArray>> {
         val frames = mutableListOf<Pair<String, ByteArray>>()
         var offset = 0
-        if (major == 3 && body.size > 4 && body[0].toInt() and 0x40 != 0) {
-            val extended = beInt(body, 0)
-            offset = (4 + extended).coerceAtLeast(4)
-        } else if (major == 4 && body.size > 4 && body[0].toInt() and 0x40 != 0) {
-            offset = syncSafeValue(body, 0).coerceAtLeast(4)
+        // Only the tag header says whether an extended header exists. The first body byte is
+        // normally the first letter of a frame id and must not be read as a flag.
+        if (hasExtendedHeader) {
+            offset = if (major == 3) {
+                // v2.3: big-endian size that does not count its own four bytes.
+                val extended = beInt(body, 0)
+                if (extended < 0 || extended > body.size - 4) return emptyList()
+                4 + extended
+            } else {
+                // v2.4: syncsafe size of the whole extended header.
+                val extended = syncSafeValue(body, 0)
+                if (extended < 4 || extended > body.size) return emptyList()
+                extended
+            }
         }
         while (offset + 10 <= body.size) {
             val id = String(body, offset, 4, Charsets.ISO_8859_1)
@@ -184,8 +199,14 @@ object Id3v2 {
         }
         var offset = if (encoding == 1 && body.size >= 2) 2 else 0
         var length = body.size - offset
-        while (length >= 2 && body[offset + length - 1].toInt() == 0 && body[offset + length - 2].toInt() == 0) length -= 2
-        while (length >= 1 && body[offset + length - 1].toInt() == 0) length -= 1
+        if (encoding == 1 || encoding == 2) {
+            // UTF-16: only whole zero code units are terminators. An ASCII character's high byte
+            // is also zero and must be kept.
+            length -= length % 2
+            while (length >= 2 && body[offset + length - 1].toInt() == 0 && body[offset + length - 2].toInt() == 0) length -= 2
+        } else {
+            while (length >= 1 && body[offset + length - 1].toInt() == 0) length -= 1
+        }
         return runCatching { String(body, offset, length, charset) }.getOrDefault("")
     }
 

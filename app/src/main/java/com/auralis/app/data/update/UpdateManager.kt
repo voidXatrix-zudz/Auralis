@@ -2,7 +2,10 @@ package com.auralis.app.data.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.auralis.app.BuildConfig
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -62,6 +66,7 @@ class UpdateManager(
     private var checkJob: Job? = null
     private var downloadJob: Job? = null
     private var pendingInstall: File? = null
+    private var installJob: Job? = null
     private var started = false
 
     /** Called once per app process: cleans old APKs, then runs the throttled launch check. */
@@ -88,7 +93,9 @@ class UpdateManager(
     }
 
     fun openReleasePage() {
-        val url = _state.value.available?.pageUrl ?: UpdateConfig.RELEASES_PAGE
+        val url = _state.value.available?.pageUrl
+            ?.takeIf { UpdateSecurity.trustedUrlOrNull(it) != null }
+            ?: UpdateConfig.RELEASES_PAGE
         runCatching {
             context.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -111,9 +118,10 @@ class UpdateManager(
             _state.update { it.copy(downloadProgress = 0f, readyToInstall = false, downloadFailed = false) }
             try {
                 runInterruptible(Dispatchers.IO) {
-                    download(url, part) { progress -> _state.update { it.copy(downloadProgress = progress) } }
+                    download(url, part, target, release) { progress ->
+                        _state.update { it.copy(downloadProgress = progress) }
+                    }
                 }
-                part.delete()
                 if (!target.exists()) throw IOException("The downloaded file is missing")
                 _state.update { it.copy(downloadProgress = null, readyToInstall = true, downloadFailed = false) }
                 install(target)
@@ -202,19 +210,17 @@ class UpdateManager(
         }
     }
 
-    /** Downloads to a `.part` file with progress, then renames it to the final APK name. */
-    private fun download(url: String, part: File, onProgress: (Float) -> Unit) {
+    /** Downloads to a `.part` file, checks size and hash, then renames it to the final APK name. */
+    private fun download(
+        url: String,
+        part: File,
+        target: File,
+        release: ReleaseInfo,
+        onProgress: (Float) -> Unit,
+    ) {
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", UpdateConfig.USER_AGENT)
-                setRequestProperty("Accept", "application/octet-stream")
-            }
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("GitHub returned HTTP $code")
+            connection = openTrusted(url)
             val total = connection.contentLengthLong
             connection.inputStream.use { input ->
                 part.outputStream().use { output ->
@@ -223,18 +229,87 @@ class UpdateManager(
                     while (true) {
                         val read = input.read(buffer)
                         if (read <= 0) break
-                        output.write(buffer, 0, read)
                         copied += read
+                        if (release.apkSize > 0L && copied > release.apkSize) {
+                            throw IOException("The download is larger than the release")
+                        }
+                        output.write(buffer, 0, read)
                         if (total > 0) onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
                     }
                 }
             }
-            if (!part.renameTo(File(part.parentFile, part.name.removeSuffix(".part")))) {
-                throw IOException("Could not save the update")
-            }
+            UpdateSecurity.fileProblem(part, release.apkSize, release.apkSha256)?.let { throw IOException(it) }
+            if (target.exists() && !target.delete()) throw IOException("Could not replace the old update")
+            if (!part.renameTo(target)) throw IOException("Could not save the update")
         } finally {
             connection?.disconnect()
         }
+    }
+
+    /** Follows redirects by hand so every hop must be HTTPS on a GitHub host. */
+    private fun openTrusted(url: String): HttpURLConnection {
+        var next = url
+        repeat(MAX_REDIRECTS + 1) {
+            val trusted = UpdateSecurity.trustedUrlOrNull(next) ?: throw IOException("Untrusted download address")
+            val connection = (trusted.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", UpdateConfig.USER_AGENT)
+                setRequestProperty("Accept", "application/octet-stream")
+            }
+            val code = connection.responseCode
+            if (code in 200..299) return connection
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            if (code !in REDIRECT_CODES || location == null) throw IOException("GitHub returned HTTP $code")
+            next = URL(trusted, location).toString()
+        }
+        throw IOException("Too many redirects")
+    }
+
+    /** True only for an APK of this package signed by the same certificate as the installed app. */
+    @Suppress("DEPRECATION")
+    private fun isSignedLikeInstalledApp(file: File): Boolean = runCatching {
+        val manager = context.packageManager
+        var flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        var archive = manager.getPackageArchiveInfo(file.absolutePath, flags)
+        // Some Android versions return no signingInfo for an archive; ask the legacy way then.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && archive?.signingInfo == null) {
+            flags = PackageManager.GET_SIGNATURES
+            archive = manager.getPackageArchiveInfo(file.absolutePath, flags)
+        }
+        if (archive == null || archive.packageName != context.packageName) return false
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        UpdateSecurity.signersCompatible(
+            installed = currentSigners(installed, flags),
+            archiveCurrent = currentSigners(archive, flags),
+            archiveHistory = signerHistory(archive, flags),
+        )
+    }.onFailure { AppLog.w("Updater", "Could not read the APK signature", it) }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun currentSigners(info: PackageInfo, flags: Int): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            flags == PackageManager.GET_SIGNING_CERTIFICATES
+        ) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }
+        return signatures?.mapTo(HashSet()) { it.toCharsString() }.orEmpty()
+    }
+
+    private fun signerHistory(info: PackageInfo, flags: Int): Set<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || flags != PackageManager.GET_SIGNING_CERTIFICATES) {
+            return emptySet()
+        }
+        return info.signingInfo?.signingCertificateHistory?.mapTo(HashSet()) { it.toCharsString() }.orEmpty()
     }
 
     private fun install(file: File) {
@@ -242,6 +317,21 @@ class UpdateManager(
             _messages.tryEmit("The update file is missing. Download it again.")
             return
         }
+        if (installJob?.isActive == true) return
+        installJob = scope.launch {
+            if (!withContext(Dispatchers.IO) { isSignedLikeInstalledApp(file) }) {
+                file.delete()
+                pendingInstall = null
+                _state.update { it.copy(readyToInstall = false, downloadFailed = true) }
+                AppLog.w("Updater", "Rejected an update APK with the wrong package or signature")
+                _messages.tryEmit("This update could not be verified, so it was not installed.")
+                return@launch
+            }
+            launchInstaller(file)
+        }
+    }
+
+    private fun launchInstaller(file: File) {
         if (!context.packageManager.canRequestPackageInstalls()) {
             pendingInstall = file
             _messages.tryEmit("Allow installs from AURALIS, then come back")
@@ -267,6 +357,11 @@ class UpdateManager(
             AppLog.e("Updater", "Could not start the package installer", it)
             _messages.tryEmit("Could not start the installer")
         }
+    }
+
+    private companion object {
+        const val MAX_REDIRECTS = 5
+        val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     }
 
     /** Removes APKs for versions at or below the one now installed (a finished update). */
