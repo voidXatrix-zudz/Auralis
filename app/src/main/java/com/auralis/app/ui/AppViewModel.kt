@@ -4397,7 +4397,7 @@ class AppViewModel(private val container: AppContainer) : ViewModel() {
                 providerId to if (result != null) LyricsProviderRowState.FOUND else LyricsProviderRowState.NOT_FOUND
             )
             if (result != null) {
-                container.lyrics.rememberSelectedProviderResult(track.id, providerId, result)
+                container.lyrics.rememberSelectedProviderResult(track, providerId, result)
                 if (generation != manualLyricsProviderGeneration || loadedLyricsTrackId != track.id) return@launch
                 _lyrics.value = result
             }

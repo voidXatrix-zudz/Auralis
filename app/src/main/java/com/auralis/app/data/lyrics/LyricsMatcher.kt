@@ -27,6 +27,19 @@ object LyricsMatcher {
         "slowed|sped\\s*up|speed\\s*up|nightcore",
         RegexOption.IGNORE_CASE,
     )
+    private val VERSION_BRACKETED = Regex("""[(\[][^)\]]*[)\]]""")
+    val VERSION_WORDS: Set<String> = setOf(
+        "live", "remix", "remixed", "mix", "acoustic", "unplugged", "instrumental",
+        "karaoke", "cappella", "acapella", "demo", "edit", "version", "cover",
+        "sped", "slowed", "reverb", "nightcore", "lofi", "orchestral", "extended",
+    )
+
+    /** Extracts version-identifying words from brackets or dash suffixes before noise stripping. */
+    fun versionOf(title: String): Set<String> {
+        val extras = VERSION_BRACKETED.findAll(title).joinToString(" ") { it.value } +
+            " " + title.substringAfter(" - ", "")
+        return normalize(extras).split(' ').filter { it in VERSION_WORDS }.toSet()
+    }
 
     /** Strips edit/format noise from a title while keeping original scripts (Devanagari, Bengali, …). */
     fun cleanTitle(raw: String): String {
@@ -79,8 +92,9 @@ object LyricsMatcher {
         candidateArtist: String,
         requestedDurationMs: Long?,
         candidateDurationMs: Long?,
-        durationToleranceMs: Long = 3_000L,
+        durationToleranceMs: Long = 5_000L,
     ): Boolean {
+        if (versionOf(requestedTitle) != versionOf(candidateTitle)) return false
         val titleScore = maxOf(
             similarity(requestedTitle, candidateTitle),
             similarity(cleanTitle(requestedTitle), cleanTitle(candidateTitle)),

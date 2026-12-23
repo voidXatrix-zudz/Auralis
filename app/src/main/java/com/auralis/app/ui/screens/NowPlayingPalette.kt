@@ -82,6 +82,30 @@ internal fun Color.darkenBy(fraction: Float): Color {
     return Color(red * (1f - f), green * (1f - f), blue * (1f - f), alpha)
 }
 
+/** Boosts a swatch into a crisp, high-contrast neon accent safe on dark surfaces. */
+internal fun liftNeonAccent(color: Color, minLuma: Float = 0.56f, maxLuma: Float = 0.84f): Color {
+    val l = color.luma()
+    val lifted = if (l < minLuma) {
+        val factor = ((minLuma - l) / (1f - l).coerceAtLeast(0.05f)).coerceIn(0f, 0.72f)
+        lerp(color, Color.White, factor * 0.65f)
+    } else {
+        color
+    }
+    return lifted.capLuma(maxLuma)
+}
+
+internal fun ArtPalette.primaryNeon(fallback: Color = GlassTokens.Violet): Color {
+    val base = if (vibrant == GlassTokens.Canvas) lightVibrant else vibrant
+    if (base.luma() < 0.04f) return fallback
+    return liftNeonAccent(base, minLuma = 0.56f, maxLuma = 0.82f)
+}
+
+internal fun ArtPalette.secondaryNeon(fallback: Color = GlassTokens.Cream): Color {
+    val base = if (lightVibrant == GlassTokens.Canvas) vibrant else lightVibrant
+    if (base.luma() < 0.04f) return fallback
+    return liftNeonAccent(lerp(base, dominant, 0.20f), minLuma = 0.60f, maxLuma = 0.86f)
+}
+
 /**
  * Dependency-free quantiser: samples at most ~64×64 pixels, buckets into 16³ bins and picks the
  * most representative swatch for each slot. Runs off the main thread; never throws.
@@ -193,33 +217,46 @@ internal object NowPlayingPaletteEngine {
 internal object NowPlayingPaletteCache {
     private val cache = LruCache<String, Pair<ArtPalette, Bitmap?>>(24)
 
-    fun get(trackId: String): Pair<ArtPalette, Bitmap?>? = runCatching { cache.get(trackId) }.getOrNull()
+    fun key(trackId: String, artUri: Any?): String =
+        if (artUri == null) trackId else "$trackId|${artUri}"
 
-    fun put(trackId: String, palette: ArtPalette, bitmap: Bitmap?) {
-        runCatching { cache.put(trackId, palette to bitmap) }
+    fun get(cacheKey: String): Pair<ArtPalette, Bitmap?>? =
+        runCatching { cache.get(cacheKey) }.getOrNull()
+
+    fun put(cacheKey: String, palette: ArtPalette, bitmap: Bitmap?) {
+        // Never poison the cache with Fallback when artwork failed to load temporarily.
+        if (bitmap == null && palette == ArtPalette.Fallback) return
+        runCatching { cache.put(cacheKey, palette to bitmap) }
     }
 }
 
 /**
  * Palette + tiny artwork for [track]. Seeds instantly from the scan-time [Track.artColor], then
- * refines from the real bitmap on a background thread. Keyed by track so rapid skips cancel.
+ * refines from the real bitmap on a background thread. Keyed by track + artUri so rapid skips
+ * never leave stale bottom colors from the previous song.
  */
 @Composable
 fun rememberArtVisuals(track: Track?, artUri: Any?): ArtVisuals {
     val context = LocalContext.current
     val trackId = track?.id
-    val cached = remember(trackId) { trackId?.let(NowPlayingPaletteCache::get) }
+    val cacheKey = remember(trackId, artUri) { trackId?.let { NowPlayingPaletteCache.key(it, artUri) } }
+    val cached = remember(cacheKey) { cacheKey?.let(NowPlayingPaletteCache::get) }
     val seed = remember(trackId, track?.artColor) { NowPlayingPaletteEngine.fromDominant(track?.artColor) }
+    val immediate = remember(cacheKey, cached, seed) {
+        if (trackId == null) ArtVisuals(ArtPalette.Fallback, null)
+        else ArtVisuals(cached?.first ?: seed, cached?.second?.asImageBitmap())
+    }
     val state = produceState(
-        initialValue = ArtVisuals(cached?.first ?: seed, cached?.second?.asImageBitmap()),
-        trackId,
-        artUri,
+        initialValue = immediate,
+        cacheKey,
     ) {
-        if (trackId == null) {
+        if (trackId == null || cacheKey == null) {
             value = ArtVisuals(ArtPalette.Fallback, null)
             return@produceState
         }
-        NowPlayingPaletteCache.get(trackId)?.let { (palette, bitmap) ->
+        // Reset immediately on track/artwork switch so the previous song's bottom color never lingers.
+        value = immediate
+        NowPlayingPaletteCache.get(cacheKey)?.let { (palette, bitmap) ->
             value = ArtVisuals(palette, bitmap?.asImageBitmap())
             return@produceState
         }
@@ -227,14 +264,14 @@ fun rememberArtVisuals(track: Track?, artUri: Any?): ArtVisuals {
             runCatching { loadArtBitmap(context, track, artUri) }.getOrNull()
         }
         if (bitmap == null) {
-            NowPlayingPaletteCache.put(trackId, ArtPalette.Fallback, null)
-            value = ArtVisuals(ArtPalette.Fallback, null)
+            // Keep the scan-time seed (or Fallback if none) without poisoning the cache.
+            value = ArtVisuals(seed, null)
             return@produceState
         }
         val palette = withContext(Dispatchers.Default) {
-            runCatching { NowPlayingPaletteEngine.extract(bitmap) }.getOrDefault(ArtPalette.Fallback)
+            runCatching { NowPlayingPaletteEngine.extract(bitmap) }.getOrDefault(seed)
         }
-        NowPlayingPaletteCache.put(trackId, palette, bitmap)
+        NowPlayingPaletteCache.put(cacheKey, palette, bitmap)
         value = ArtVisuals(palette, bitmap.asImageBitmap())
     }
     return state.value

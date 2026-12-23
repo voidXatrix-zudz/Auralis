@@ -31,6 +31,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -148,6 +153,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -222,6 +228,7 @@ import com.auralis.ui.nowplaying.LyricsUiSettings
 import com.auralis.ui.nowplaying.glass.recordLiquidBackdrop
 import com.auralis.ui.nowplaying.glass.rememberLiquidBackdrop
 import com.auralis.ui.nowplaying.lyrics.CurrentLyricStrip
+import com.auralis.app.ui.theme.GlassTokens
 import com.auralis.ui.nowplaying.lyrics.PlayerLyrics
 import com.auralis.ui.nowplaying.lyrics.rememberLyricClock
 import kotlinx.coroutines.delay
@@ -701,6 +708,9 @@ fun BlendNowPlayingScreen(
                                 onOutputLabelClick = { audioInfoOpen = false; audioOutputOpen = true },
                                 compact = compact,
                                 isCinematicLyricsOpen = isCinematicLyricsOpen,
+                                primaryNeon = palette.primaryNeon(GlassTokens.Cream),
+                                secondaryNeon = palette.secondaryNeon(GlassTokens.Cream),
+                                trackId = track.id,
                             )
                         }
                         if (!showBottomControls) {
@@ -920,27 +930,19 @@ fun BlendNowPlayingScreen(
             rowStates = lyricsProviderRowStates,
             onProviderSelected = { providerId -> onFetchLyricsFromProvider(track, providerId) },
             onDismiss = { lyricsProviderPickerOpen = false },
+            currentLyrics = lyrics,
+            trackDurationMs = track.durationMs,
         )
     }
+
 }
 
 /* --------------------------------------------------------------------------------------------- */
 /* Layout blocks                                                                                  */
 /* --------------------------------------------------------------------------------------------- */
 
-/**
- * The single artwork composable. It is laid out at its collapsed size and only ever moved through
- * graphicsLayer: the scale, the offset and the corner radius all come from the same [morph] value,
- * so one image shrinks into the top-left thumbnail with no cross-fade and no second bitmap. The melt
- * mask fades out with the morph, leaving a clean rounded square, and the art is never alpha'd away.
- */
 val LocalMiniPlayerArtBounds = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.geometry.Rect?> { null }
 
-/**
- * Clip for the artwork layer. At rest it is the whole layer; as [morph] reaches 1 it closes in on a
- * centred square of the art, which becomes the header thumbnail. Clipping, rather than a different
- * scale per axis, is what keeps the picture's proportions intact while it shrinks.
- */
 private class ArtWindowShape(
     private val morph: Float,
     private val cornerPx: Float,
@@ -1043,73 +1045,73 @@ private fun BlendArtwork(
 
     var artworkDrag by remember(track.id) { mutableFloatStateOf(0f) }
     val openThreshold = with(density) { 72.dp.toPx() }
-
-    ArtworkImage(
-        track = track,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(artHeight)
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = artScaleX
-                scaleY = artScaleY
-                translationX = tx
-                translationY = ty
-                // The melt mask needs an isolated layer; the formed thumbnail does not, so the
-                // offscreen pass is dropped the moment the fade is gone.
-                compositingStrategy =
-                    if (melt > 0.002f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                if (morph > 0.001f || expandT < 0.999f) {
-                    shape = ArtWindowShape(morph = morph, cornerPx = cornerLocal.toPx())
-                    clip = true
-                }
-            }
-            .background(placeholder)
-            .drawWithCache {
-                if (melt <= 0.002f) {
-                    onDrawWithContent { drawContent() }
-                } else {
-                    val mask = Brush.verticalGradient(
-                        0f to Color.Black,
-                        0.55f to Color.Black,
-                        0.80f to Color.Black.copy(alpha = 0.45f * melt),
-                        1f to Color.Transparent,
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(brush = mask, blendMode = BlendMode.DstIn)
+    Box(modifier = modifier.fillMaxWidth().height(artHeight).clipToBounds()) {
+        // Fade raw cover artwork completely out in Video Mode so only the smooth
+        // NowPlayingBlendBackground color mesh frames the floating 16:9 video box.
+        ArtworkImage(
+            track = track,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(artHeight)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = artScaleX
+                    scaleY = artScaleY
+                    translationX = tx
+                    translationY = ty
+                    compositingStrategy =
+                        if (melt > 0.002f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                    if (morph > 0.001f || expandT < 0.999f) {
+                        shape = ArtWindowShape(morph = morph, cornerPx = cornerLocal.toPx())
+                        clip = true
                     }
                 }
-            }
-            .pointerInput(track.id, panelOpen, gesturesEnabled, doubleTapSeekSeconds) {
-                if (panelOpen) return@pointerInput
-                detectTapGestures(onDoubleTap = { offset ->
-                    if (gesturesEnabled) {
-                        if (offset.x < size.width / 2f) onSeekBy(-doubleTapSeekSeconds * 1000L)
-                        else onSeekBy(doubleTapSeekSeconds * 1000L)
+                .background(placeholder)
+                .drawWithCache {
+                    if (melt <= 0.002f) {
+                        onDrawWithContent { drawContent() }
+                    } else {
+                        val mask = Brush.verticalGradient(
+                            0f to Color.Black,
+                            0.55f to Color.Black,
+                            0.80f to Color.Black.copy(alpha = 0.45f * melt),
+                            1f to Color.Transparent,
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                        }
                     }
-                })
-            }
-            .pointerInput(track.id, panelOpen) {
-                if (panelOpen) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = { artworkDrag = 0f },
-                    onDragEnd = {
-                        if (artworkDrag < -openThreshold) onOpenLyrics()
-                        artworkDrag = 0f
-                    },
-                    onDragCancel = { artworkDrag = 0f },
-                ) { change, amount ->
-                    change.consume()
-                    artworkDrag += amount
                 }
-            },
-        shape = RectangleShape,
-        artUri = artUri,
-    )
+                .pointerInput(track.id, panelOpen, gesturesEnabled, doubleTapSeekSeconds) {
+                    if (panelOpen) return@pointerInput
+                    detectTapGestures(onDoubleTap = { offset ->
+                        if (gesturesEnabled) {
+                            if (offset.x < size.width / 2f) onSeekBy(-doubleTapSeekSeconds * 1000L)
+                            else onSeekBy(doubleTapSeekSeconds * 1000L)
+                        }
+                    })
+                }
+                .pointerInput(track.id, panelOpen) {
+                    if (panelOpen) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { artworkDrag = 0f },
+                        onDragEnd = {
+                            if (artworkDrag < -openThreshold) onOpenLyrics()
+                            artworkDrag = 0f
+                        },
+                        onDragCancel = { artworkDrag = 0f },
+                    ) { change, amount ->
+                        change.consume()
+                        artworkDrag += amount
+                    }
+                },
+            shape = RectangleShape,
+            artUri = artUri,
+        )
+    }
 }
 
-/** Title, artist, star and more, laid out beside the shrunken artwork thumbnail. */
 @Composable
 private fun CompactHeaderRow(
     alpha: Float,
@@ -1256,13 +1258,15 @@ private fun BlendControls(
     onOutputLabelClick: () -> Unit,
     compact: Boolean,
     isCinematicLyricsOpen: Boolean = false,
+    primaryNeon: Color = Color.White,
+    secondaryNeon: Color = Color.White,
+    trackId: String = "",
 ) {
     // The controls never change size or position when a panel opens or closes: only the artwork and
-    // the area above this block move.
-    val gapLabelsTransport = if (compact) 8.dp else 36.dp
-    val gapTransportVolume = if (compact) 6.dp else 46.dp
-    val gapVolumeIcons = if (compact) 6.dp else 24.dp
-    val gapIconsLabel = if (compact) 6.dp else 20.dp
+    // the area above this block move. Volume slider & device label removed to enlarge hero artwork
+    // and seat controls cleanly lower near the navigation bar.
+    val gapLabelsTransport = if (compact) 8.dp else 28.dp
+    val gapTransportIcons = if (compact) 8.dp else 30.dp
     val bottomScrim = if (isCinematicLyricsOpen) {
         Modifier.background(
             Brush.verticalGradient(
@@ -1284,6 +1288,7 @@ private fun BlendControls(
                 .padding(horizontal = 32.dp),
         ) {
             BlendTimeline(
+                trackId = trackId,
                 positionMs = positionMs,
                 durationMs = durationMs,
                 qualityText = qualityText,
@@ -1292,6 +1297,8 @@ private fun BlendControls(
                     if (lyricsLabel != null) onLyricsLabelClick() else onQualityClick()
                 },
                 onSeek = onSeek,
+                accentStart = primaryNeon,
+                accentEnd = secondaryNeon,
             )
             Spacer(Modifier.height(gapLabelsTransport))
             TransportRow(
@@ -1309,9 +1316,7 @@ private fun BlendControls(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 )
             }
-            Spacer(Modifier.height(gapTransportVolume))
-            VolumeRow()
-            Spacer(Modifier.height(gapVolumeIcons))
+            Spacer(Modifier.height(gapTransportIcons))
             BottomIconRow(
                 lyricsActive = lyricsActive,
                 queueActive = queueActive,
@@ -1322,20 +1327,9 @@ private fun BlendControls(
                 onLyrics = onLyricsToggle,
                 onOutput = onOutput,
                 onQueue = onQueueToggle,
+                accent = secondaryNeon,
             )
-            Spacer(Modifier.height(gapIconsLabel))
-            Text(
-                text = bluetoothOutputName ?: deviceName,
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onOutputLabelClick),
-            )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
         }
     }
 }
@@ -1697,20 +1691,28 @@ private fun LyricsPreviewRow(
 /** Thick rounded timeline plus elapsed / quality / remaining labels. */
 @Composable
 private fun BlendTimeline(
+    trackId: String = "",
     positionMs: Long,
     durationMs: Long,
     qualityText: String,
     centerLabel: LyricsByLabel?,
     onCenterLabelClick: () -> Unit,
     onSeek: (Long) -> Unit,
+    accentStart: Color = Color.White,
+    accentEnd: Color = Color.White,
 ) {
     val total = durationMs.coerceAtLeast(0L)
-    var dragFraction by remember { mutableStateOf<Float?>(null) }
-    val played = dragFraction ?: if (total > 0L) {
+    var dragFraction by remember(trackId, total) { mutableStateOf<Float?>(null) }
+    val rawFraction = dragFraction ?: if (total > 0L) {
         (positionMs.toFloat() / total).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val played by animateFloatAsState(
+        targetValue = rawFraction,
+        animationSpec = if (dragFraction != null) tween(0) else tween(140),
+        label = "blendTimelineProgress",
+    )
     val shownPosition = dragFraction?.let { (it * total).toLong() } ?: positionMs.coerceAtLeast(0L)
     SlimSlider(
         value = played,
@@ -1719,7 +1721,10 @@ private fun BlendTimeline(
             dragFraction = null
             if (total > 0L) onSeek((fraction * total).toLong())
         },
+        onCancel = { dragFraction = null },
         modifier = Modifier.fillMaxWidth(),
+        activeColor = accentStart,
+        activeEndColor = accentEnd,
     )
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1828,7 +1833,19 @@ private fun TransportRow(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Crossfade(targetState = playing, animationSpec = AuralisMotion.tweenCreamy(AuralisMotion.Fast), label = "playPauseIcon") { isPlaying ->
+                AnimatedContent(
+                    targetState = playing,
+                    transitionSpec = {
+                        (fadeIn(AuralisMotion.tweenCreamy(AuralisMotion.Fast)) + scaleIn(
+                            initialScale = 0.84f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        )) togetherWith (fadeOut(tween(120)) + scaleOut(targetScale = 0.84f, animationSpec = tween(120)))
+                    },
+                    label = "playPauseIcon",
+                ) { isPlaying ->
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
@@ -1875,13 +1892,17 @@ private fun TransportButton(
 }
 
 @Composable
-private fun VolumeRow() {
+private fun VolumeRow(
+    accentStart: Color = Color.White,
+    accentEnd: Color = Color.White,
+) {
     val volume = rememberMediaVolume()
+    val iconTint = Color.White.copy(alpha = 0.78f)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(
             Icons.AutoMirrored.Rounded.VolumeMute,
             contentDescription = "Volume",
-            tint = Color.White.copy(alpha = 0.85f),
+            tint = iconTint,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -1889,12 +1910,14 @@ private fun VolumeRow() {
             value = volume.value,
             onChange = volume.set,
             modifier = Modifier.weight(1f),
+            activeColor = accentStart,
+            activeEndColor = accentEnd,
         )
         Spacer(Modifier.width(12.dp))
         Icon(
             Icons.AutoMirrored.Rounded.VolumeUp,
             contentDescription = "Volume up",
-            tint = Color.White.copy(alpha = 0.85f),
+            tint = iconTint,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -1911,13 +1934,14 @@ private fun BottomIconRow(
     onLyrics: () -> Unit,
     onOutput: () -> Unit,
     onQueue: () -> Unit,
+    accent: Color = Color.White,
 ) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BottomIcon(Icons.Rounded.Lyrics, "Lyrics", onLyrics, active = lyricsActive)
+        BottomIcon(Icons.Rounded.Lyrics, "Lyrics", onLyrics, active = lyricsActive, activeTint = accent)
         // While the queue is open the middle slot becomes the quick shuffle/repeat pill; the swap
         // cross-fades so the row height (and everything above it) never changes.
         Crossfade(
@@ -1931,12 +1955,13 @@ private fun BottomIconRow(
                     repeatMode = repeatMode,
                     onShuffle = onShuffle,
                     onRepeat = onRepeat,
+                    accent = accent,
                 )
             } else {
-                BottomIcon(Icons.Rounded.SurroundSound, "Audio output", onOutput)
+                BottomIcon(Icons.Rounded.SurroundSound, "Audio output", onOutput, activeTint = accent)
             }
         }
-        BottomIcon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", onQueue, active = queueActive)
+        BottomIcon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", onQueue, active = queueActive, activeTint = accent)
     }
 }
 
@@ -1947,6 +1972,7 @@ private fun QueueQuickControls(
     repeatMode: Int,
     onShuffle: () -> Unit,
     onRepeat: () -> Unit,
+    accent: Color = Color.White,
 ) {
     Row(
         Modifier
@@ -1956,12 +1982,13 @@ private fun QueueQuickControls(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QuickToggle(Icons.Rounded.Shuffle, "Shuffle", shuffleActive, onShuffle)
+        QuickToggle(Icons.Rounded.Shuffle, "Shuffle", shuffleActive, onShuffle, accent)
         QuickToggle(
             icon = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
             description = "Repeat",
             active = repeatMode != Player.REPEAT_MODE_OFF,
             onClick = onRepeat,
+            accent = accent,
         )
     }
 }
@@ -1972,6 +1999,7 @@ private fun QuickToggle(
     description: String,
     active: Boolean,
     onClick: () -> Unit,
+    accent: Color = Color.White,
 ) {
     Box(
         Modifier
@@ -1985,13 +2013,18 @@ private fun QuickToggle(
                 Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f)),
+                    .background(accent.copy(alpha = 0.22f)),
             )
         }
+        val iconColor by animateColorAsState(
+            targetValue = if (active) accent else Color.White.copy(alpha = 0.62f),
+            animationSpec = tween(180),
+            label = "quickToggleTint",
+        )
         Icon(
             icon,
             description,
-            tint = Color.White.copy(alpha = if (active) 1f else 0.6f),
+            tint = iconColor,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -2003,6 +2036,7 @@ private fun BottomIcon(
     description: String,
     onClick: () -> Unit,
     active: Boolean = false,
+    activeTint: Color = Color.White,
 ) {
     Box(
         Modifier
@@ -2010,7 +2044,7 @@ private fun BottomIcon(
             .pressClickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        // Selected state: a subtle pressed glass square behind the lyrics glyph only.
+        // Selected state: a subtle pressed glass square behind the active glyph only.
         if (active) {
             Box(
                 Modifier
@@ -2018,10 +2052,15 @@ private fun BottomIcon(
                     .playerGlass(RoundedCornerShape(12.dp)),
             )
         }
+        val iconColor by animateColorAsState(
+            targetValue = if (active) activeTint else Color.White.copy(alpha = 0.80f),
+            animationSpec = tween(180),
+            label = "bottomIconTint",
+        )
         Icon(
             icon,
             description,
-            tint = Color.White.copy(alpha = if (active) 0.96f else 0.80f),
+            tint = iconColor,
             modifier = Modifier.size(26.dp),
         )
     }
@@ -2070,61 +2109,88 @@ private fun SlimSlider(
     onChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onCommit: ((Float) -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
     trackColor: Color = Color.Unspecified,
-    activeColor: Color = Color.White.copy(alpha = 0.80f),
+    activeColor: Color = Color.White.copy(alpha = 0.90f),
+    activeEndColor: Color = activeColor,
 ) {
     val fraction = value.coerceIn(0f, 1f)
     val changeState = rememberUpdatedState(onChange)
     val commitState = rememberUpdatedState(onCommit)
+    val cancelState = rememberUpdatedState(onCancel)
+    var isDragging by remember { mutableStateOf(false) }
+    val trackHeight by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isDragging) 7.5.dp else 6.dp,
+        animationSpec = tween(140),
+        label = "slimSliderHeight",
+    )
+    val resolvedTrackColor = if (trackColor == Color.Unspecified) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        trackColor
+    }
+    val tipColor = androidx.compose.ui.graphics.lerp(activeEndColor, Color.White, if (isDragging) 0.45f else 0.30f)
+    val midColor = androidx.compose.ui.graphics.lerp(activeColor, Color.White, 0.16f)
     Box(
         modifier
-            .height(26.dp)
+            .height(28.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var last = (down.position.x / size.width).coerceIn(0f, 1f)
-                    changeState.value(last)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val next = (change.position.x / size.width).coerceIn(0f, 1f)
-                        if (next != last) {
-                            last = next
-                            changeState.value(next)
+                    var committed = false
+                    isDragging = true
+                    try {
+                        val widthPx = size.width.coerceAtLeast(1)
+                        var last = (down.position.x / widthPx).coerceIn(0f, 1f)
+                        changeState.value(last)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val next = (change.position.x / widthPx).coerceIn(0f, 1f)
+                            if (next != last) {
+                                last = next
+                                changeState.value(next)
+                            }
+                            change.consume()
+                            if (change.changedToUpIgnoreConsumed()) {
+                                committed = true
+                                break
+                            }
                         }
-                        change.consume()
-                        if (change.changedToUpIgnoreConsumed()) break
+                        if (committed) {
+                            commitState.value?.invoke(last)
+                        }
+                    } finally {
+                        isDragging = false
+                        if (!committed) cancelState.value?.invoke()
                     }
-                    commitState.value?.invoke(last)
                 }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(
+        androidx.compose.foundation.Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(8.dp)
-                .then(
-                    if (trackColor == Color.Unspecified) {
-                        // Glass track; without a backdrop it falls back to flat 48% white.
-                        Modifier.playerGlass(
-                            RoundedCornerShape(4.dp),
-                            lens = false,
-                            flatFillAlpha = 0.48f,
-                            flatBorderAlpha = 0f,
-                        )
-                    } else {
-                        Modifier.clip(RoundedCornerShape(4.dp)).background(trackColor)
-                    },
-                ),
-        )
-        Box(
-            Modifier
-                .fillMaxWidth(fraction)
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(activeColor),
-        )
+                .height(trackHeight)
+                .clip(CircleShape),
+        ) {
+            drawRect(color = resolvedTrackColor)
+            if (fraction > 0f && size.width > 0f) {
+                val fillW = (size.width * fraction).coerceAtLeast(size.height).coerceAtMost(size.width)
+                val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        0f to activeColor,
+                        0.65f to midColor,
+                        1f to tipColor,
+                        startX = 0f,
+                        endX = fillW,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(fillW, size.height),
+                    cornerRadius = radius,
+                )
+            }
+        }
     }
 }
 

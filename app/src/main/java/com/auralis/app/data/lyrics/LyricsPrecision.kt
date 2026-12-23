@@ -23,7 +23,7 @@ internal object LyricsPrecision {
         .split(',', '&', ';', '·', '|', '×', '+')
         .map { it.trim() }.filter(String::isNotBlank).distinct()
 
-    data class Check(val accepted: Boolean, val score: Int, val reason: String)
+    data class Check(val accepted: Boolean, val score: Int, val reason: String, val verified: Boolean = true)
 
     fun sanitize(raw: String): String {
         val decoded = raw.replace("&amp;", "&", true).replace("&quot;", "\"", true)
@@ -40,11 +40,17 @@ internal object LyricsPrecision {
             .joinToString("\n").trim()
     }
 
-    fun check(track: Track, raw: String): Check {
+    fun check(
+        track: Track,
+        raw: String,
+        candidateTitle: String? = null,
+        candidateArtist: String? = null,
+        candidateDurationMs: Long? = null,
+    ): Check {
         val originalTextLines = raw.lineSequence().map { normalize(tags.replace(it, "").trim()) }
             .filter(String::isNotBlank).toList()
         if (originalTextLines.isNotEmpty() && originalTextLines.all(nonLyric::matches)) {
-            return Check(false, 0, "boilerplate/instrumental")
+            return Check(false, 0, "boilerplate/instrumental", verified = false)
         }
         val lines = sanitize(raw).replace("\r", "").lineSequence().map(String::trim)
             .filterNot { Regex("(?i)^\\[(ti|ar|al|length|offset):").containsMatchIn(it) }
@@ -52,44 +58,80 @@ internal object LyricsPrecision {
         val lyricLines = lines
             .map { tags.replace(it, "").replace(Regex("<\\d{1,2}:\\d{2}(\\.\\d{1,3})?>"), "").trim() }
             .filter(String::isNotBlank)
-        if (raw.isBlank() || lyricLines.isEmpty()) return Check(false, 0, "empty")
+        if (raw.isBlank() || lyricLines.isEmpty()) return Check(false, 0, "empty", verified = false)
         val normalizedLines = lyricLines.map(::normalize).filter(String::isNotBlank)
-        if (normalizedLines.any { nonLyric.matches(it) }) return Check(false, 0, "boilerplate/instrumental")
-        if (normalizedLines.size < 4 || normalizedLines.joinToString(" ").length < 40) return Check(false, 0, "too short")
+        if (normalizedLines.any { nonLyric.matches(it) }) return Check(false, 0, "boilerplate/instrumental", verified = false)
+        if (normalizedLines.size < 4 || normalizedLines.joinToString(" ").length < 40) return Check(false, 0, "too short", verified = false)
 
         val headers = Regex("(?im)^\\[(ti|ar|al|length):\\s*([^]]*)]").findAll(raw)
             .associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
-        val title = headers["ti"]
-        val artist = headers["ar"]
-        val titleScore = title?.let { similarity(track.title, it) } ?: 0.78
+        val title = headers["ti"]?.takeIf(String::isNotBlank) ?: candidateTitle?.takeIf(String::isNotBlank)
+        val artist = headers["ar"]?.takeIf(String::isNotBlank) ?: candidateArtist?.takeIf(String::isNotBlank)
+        val hasMetadata = title != null || artist != null
+
+        // Enforce version-tag parity BEFORE stripping edit/noise suffixes.
+        if (title != null && LyricsMatcher.versionOf(track.title) != LyricsMatcher.versionOf(title)) {
+            return Check(false, 0, "version mismatch", verified = false)
+        }
+
+        val titleScore = title?.let { similarity(track.title, it) } ?: 0.55
         val wantedArtists = artistNames(track.artist).map(::normalize)
         val actualArtists = artist?.let(::artistNames)?.map(::normalize).orEmpty()
         val artistScore = when {
-            wantedArtists.isEmpty() || actualArtists.isEmpty() -> 0.72
+            wantedArtists.isEmpty() || actualArtists.isEmpty() -> 0.50
             wantedArtists.any { want -> actualArtists.any { got -> similarity(want, got) >= 0.72 } } -> 1.0
             else -> 0.0
         }
-        if (titleScore < 0.72) return Check(false, 0, "title mismatch")
-        if (artistScore == 0.0) return Check(false, 0, "artist mismatch")
+        if (title != null && titleScore < 0.72) return Check(false, 0, "title mismatch", verified = false)
+        if (artist != null && wantedArtists.isNotEmpty() && artistScore == 0.0) {
+            return Check(false, 0, "artist mismatch", verified = false)
+        }
 
         val requestedDuration = track.durationMs.takeIf { it > 0 }
-        val declaredDuration = headers["length"]?.let(::durationMs)
-        val lastTime = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]").findAll(raw)
+        val declaredDuration = headers["length"]?.let(::durationMs) ?: candidateDurationMs?.takeIf { it > 0 }
+        val timestamps = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]").findAll(raw)
             .mapNotNull { m ->
                 val fraction = m.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
                 (m.groupValues[1].toLongOrNull() ?: return@mapNotNull null) * 60_000L +
                     (m.groupValues[2].toLongOrNull() ?: return@mapNotNull null) * 1_000L + fraction
-            }.maxOrNull()
-        if (requestedDuration != null && declaredDuration != null && abs(requestedDuration - declaredDuration) > 3_000L) {
-            return Check(false, 0, "duration mismatch")
+            }.toList()
+        val lastTime = timestamps.maxOrNull()
+        val isSynced = timestamps.isNotEmpty()
+
+        // Hard duration gate for synced lyrics.
+        var durationPenalty = 0
+        if (requestedDuration != null && declaredDuration != null) {
+            val delta = abs(requestedDuration - declaredDuration)
+            if (isSynced && delta > 5_000L) {
+                return Check(false, 0, "duration mismatch", verified = false)
+            } else if (delta > 2_000L && delta <= 4_500L) {
+                durationPenalty = 14
+            } else if (delta > 4_500L) {
+                durationPenalty = 20
+            }
         }
-        if (requestedDuration != null && lastTime != null && lastTime > requestedDuration + 3_000L) {
-            return Check(false, 0, "timestamps exceed track duration")
+        // When duration metadata is missing, validate BOTH upper and lower timestamp bounds.
+        if (requestedDuration != null && lastTime != null) {
+            if (lastTime > requestedDuration + 3_000L) {
+                return Check(false, 0, "timestamps exceed track duration", verified = false)
+            }
+            if (declaredDuration == null && requestedDuration >= 90_000L && lastTime < (requestedDuration * 0.55).toLong()) {
+                return Check(false, 0, "timestamps too short for track duration", verified = false)
+            }
         }
-        val durationScore = if (requestedDuration == null || declaredDuration == null) 0.72
-            else when (abs(requestedDuration - declaredDuration)) { in 0..1_000 -> 1.0; else -> 0.75 }
-        val score = ((titleScore * 50) + (artistScore * 35) + (durationScore * 10) + 5).toInt().coerceIn(0, 100)
-        return Check(score >= MIN_SCORE, score, if (score >= MIN_SCORE) "accepted" else "below threshold")
+
+        val durationScore = if (requestedDuration == null || declaredDuration == null) 0.50
+            else when (abs(requestedDuration - declaredDuration)) {
+                in 0..2_000 -> 1.0
+                in 2_001..4_500 -> 0.55
+                else -> 0.25
+            }
+        val rawScore = ((titleScore * 50) + (artistScore * 35) + (durationScore * 10) + 5).toInt() - durationPenalty
+        val verified = hasMetadata && (requestedDuration == null || declaredDuration != null || lastTime != null)
+        // Header-less / unverified hits MUST stay below WORD_FAST_SCORE (70) so verified hits win.
+        val score = if (verified) rawScore.coerceIn(0, 100) else rawScore.coerceIn(0, 66)
+        val accepted = if (verified) score >= MIN_SCORE else (isSynced && score >= 52)
+        return Check(accepted, score, if (accepted) (if (verified) "accepted" else "unverified-fallback") else "below threshold", verified = verified)
     }
 
     fun similarity(a: String, b: String): Double {
@@ -112,7 +154,7 @@ internal object LyricsPrecision {
         return 2.0 * common / (left.size + right.size)
     }
 
-    private fun durationMs(raw: String): Long? = runCatching {
+    internal fun durationMs(raw: String): Long? = runCatching {
         val parts = raw.split(':')
         when (parts.size) {
             2 -> (parts[0].toLong() * 60_000L) + (parts[1].toDouble() * 1_000).toLong()
