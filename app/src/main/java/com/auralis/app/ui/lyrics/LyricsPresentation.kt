@@ -92,12 +92,17 @@ object LyricsPresentation {
         }
     }
 
-    /** Cinematic engine input: romanized lines for both dual and romanized-only modes. */
+    /** Cinematic engine input: romanized lines for both dual and romanized-only modes, skipping Latin-only lines. */
     fun cinematicLines(lyrics: Lyrics?, mode: LyricsDisplayMode): List<LrcLine> {
         val synced = lyrics?.synced.orEmpty()
         return when (mode) {
             LyricsDisplayMode.ORIGINAL_ONLY -> synced
-            LyricsDisplayMode.DUAL_LINE, LyricsDisplayMode.ROMANIZED_ONLY -> synced.map(::romanize)
+            LyricsDisplayMode.DUAL_LINE, LyricsDisplayMode.ROMANIZED_ONLY -> synced.map { line ->
+                if (!containsNonLatin(line.text)) line else {
+                    val romanized = romanize(line)
+                    if (romanized.text == line.text) line else romanized
+                }
+            }
         }
     }
 

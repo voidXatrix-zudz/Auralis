@@ -46,6 +46,13 @@ import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
+/** Canonical cross-source cache key so Local, YouTube, and JioSaavn share cache hits within 2s buckets. */
+internal fun canonicalLyricsCacheKey(track: Track): String = listOf(
+    LyricsPrecision.normalize(metadataTitle(track)),
+    LyricsPrecision.normalize(LyricsMatcher.primaryArtist(track.artist)),
+    (track.durationMs.coerceAtLeast(0L) / 2_000L).toString(),
+).joinToString("|")
+
 /** Minimum text similarity for two providers' lyrics to count as the same song's lyrics. */
 internal const val LYRICS_AGREEMENT_THRESHOLD = 0.48
 
@@ -130,6 +137,21 @@ class LyricsRepository(
         Unit
     }
 
+    /** Commits a manual provider result keyed under both [track.id] and [canonicalLyricsCacheKey]. */
+    suspend fun rememberSelectedProviderResult(track: Track, providerId: String, lyrics: Lyrics) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        runCatching {
+            providerCacheDao?.upsert(
+                ProviderCacheEntity(KIND_CHOICE, track.id, CHOICE_PROVIDER, providerId, true, now),
+            )
+            providerCacheDao?.upsert(
+                ProviderCacheEntity(KIND_CHOICE, canonicalLyricsCacheKey(track), CHOICE_PROVIDER, providerId, true, now),
+            )
+        }
+        parsedCache.put(track.id, lyrics)
+        Unit
+    }
+
     /** Warms the next queue item: resolve, parse off the main thread and cache the result. */
     suspend fun prefetch(track: Track) {
         runCatching { load(track) }
@@ -207,6 +229,7 @@ class LyricsRepository(
         // that returns nothing still falls through to the rest of the enabled list.
         val preferredProvider = runCatching {
             providerCacheDao?.get(KIND_CHOICE, track.id, CHOICE_PROVIDER)?.payload
+                ?: providerCacheDao?.get(KIND_CHOICE, canonicalLyricsCacheKey(track), CHOICE_PROVIDER)?.payload
         }.getOrNull() ?: current?.lyricsSettings?.preferredProvider?.catalogId
         // Query all sources; the aggregator ranks word timing above line timing above plain text.
         val requestedOrder = (current?.lyricsProviderOrder ?: AppSettings.DEFAULT_LYRICS_PROVIDER_ORDER)
@@ -222,7 +245,7 @@ class LyricsRepository(
                 .thenByDescending { providerMap[it]?.priority ?: 100 }
                 .thenByDescending { providerHealth[it]?.successRate ?: 0.5 }
                 .thenBy { providerHealth[it]?.averageLatencyMs ?: Long.MAX_VALUE })
-        val online = loadOnlineParallel(track, order, requestedOrder, onUpdate, providerMap, forceProviderFetch, cacheParsedResults)
+        val online = loadOnlineParallel(track, order, requestedOrder, preferredProvider, onUpdate, providerMap, forceProviderFetch, cacheParsedResults)
         if (online != null || "JioSaavn" in skipProviders) return@withContext online
         val provider = jioSaavn ?: return@withContext null
         val candidate = if (track.remoteProvider == JIOSAAVN_SOURCE_ID) {
@@ -250,7 +273,6 @@ class LyricsRepository(
             matchScore = 100,
         )
         if (cacheParsedResults) parsedCache.put(track.id, result)
-        if (cacheParsedResults) cache(track, LyricsSource.LRCLIB, plain)
         onUpdate?.invoke(result)
         return@withContext result
     }
@@ -325,6 +347,7 @@ class LyricsRepository(
         track: Track,
         order: List<String>,
         userOrder: List<String>,
+        preferredProvider: String?,
         onUpdate: (suspend (Lyrics) -> Unit)?,
         providers: Map<String, LyricsProvider>,
         forceProviderFetch: Boolean = false,
@@ -374,7 +397,11 @@ class LyricsRepository(
                     }
                 }
                 return pool.maxWithOrNull(
-                    compareBy<Lyrics> { it.sync.ordinal }
+                    // Match precision & verified metadata outrank raw sync tier; user-preferred
+                    // provider wins ties among verified candidates.
+                    compareBy<Lyrics> { (it.matchScore ?: 0) >= WORD_FAST_SCORE }
+                        .thenBy { it.sync.ordinal }
+                        .thenBy { if (preferredProvider != null && it.provider == preferredProvider) 1 else 0 }
                         .thenBy { it.matchScore ?: 0 }
                         .thenBy { agreement[it] ?: 0 }
                         .thenBy { -userRank(it) }
@@ -451,29 +478,42 @@ class LyricsRepository(
             if (!cachedRow.found) {
                 if (System.currentTimeMillis() - cachedRow.updatedAt < NEGATIVE_TTL_MS) return null
             } else {
-                return parseWithProvider(track, decodeProviderCache(cachedRow.payload).raw, providerId, cacheParsed)
+                val decoded = decodeProviderCache(cachedRow.payload)
+                return parseWithProvider(track, decoded.raw, providerId, cacheParsed, storedScore = decoded.score)
             }
         }
         val provider = providers[providerId] ?: return null
         val started = System.nanoTime()
         for (variant in LyricsMatcher.variants(query.title, query.artist)) {
-            val result = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+            val candidates = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
                 runProvider(providerId) {
-                    val candidate = provider.searchCandidates(
+                    provider.searchCandidates(
                         LyricsQuery(variant.title, variant.artist, query.album, query.durationMs, query.videoId),
-                    ).firstOrNull()
-                    if (candidate == null) null else provider.fetch(candidate)
+                    ).take(5)
                 }
-            } ?: continue
-            val raw = result.raw ?: continue
-            val accepted = parseWithProvider(track, raw, providerId, cacheParsed)
-            if (accepted != null) {
-                cacheProvider(cacheKey, providerId, raw, found = true, score = accepted.matchScore)
-                recordProviderHealth(providerId, true, (System.nanoTime() - started) / 1_000_000)
-                return accepted
+            }.orEmpty()
+            for (candidate in candidates) {
+                val result = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                    runProvider(providerId) { provider.fetch(candidate) }
+                } ?: continue
+                val raw = result.raw ?: continue
+                val accepted = parseWithProvider(
+                    track = track,
+                    raw = raw,
+                    provider = providerId,
+                    cacheParsed = cacheParsed,
+                    candidateTitle = candidate.title,
+                    candidateArtist = candidate.artist,
+                    candidateDurationMs = candidate.durationMs,
+                )
+                if (accepted != null) {
+                    cacheProvider(cacheKey, providerId, raw, found = true, score = accepted.matchScore)
+                    recordProviderHealth(providerId, true, (System.nanoTime() - started) / 1_000_000)
+                    return accepted
+                }
+                val rejected = LyricsPrecision.check(track, raw, candidate.title, candidate.artist, candidate.durationMs)
+                if (BuildConfig.DEBUG) AppLog.d(TAG, "Rejected $providerId lyrics: ${rejected.reason} score=${rejected.score}")
             }
-            val rejected = LyricsPrecision.check(track, raw)
-            if (BuildConfig.DEBUG) AppLog.d(TAG, "Rejected $providerId lyrics: ${rejected.reason} score=${rejected.score}")
         }
         cacheProvider(cacheKey, providerId, "", found = false)
         recordProviderHealth(providerId, false, (System.nanoTime() - started) / 1_000_000)
@@ -760,20 +800,33 @@ class LyricsRepository(
     }
 
     /** Parses online lyrics and tags the result with the provider name and a match confidence. */
-    private suspend fun parseWithProvider(track: Track, raw: String, provider: String, cacheParsed: Boolean = true): Lyrics? {
+    private suspend fun parseWithProvider(
+        track: Track,
+        raw: String,
+        provider: String,
+        cacheParsed: Boolean = true,
+        candidateTitle: String? = null,
+        candidateArtist: String? = null,
+        candidateDurationMs: Long? = null,
+        storedScore: Int? = null,
+    ): Lyrics? {
         val cleanRaw = LyricsPrecision.sanitize(raw)
-        val precision = LyricsPrecision.check(track, cleanRaw)
+        val precision = LyricsPrecision.check(
+            track = track,
+            raw = cleanRaw,
+            candidateTitle = candidateTitle,
+            candidateArtist = candidateArtist,
+            candidateDurationMs = candidateDurationMs,
+        )
         if (!precision.accepted) return null
+        val effectiveScore = storedScore?.takeIf { it > 0 } ?: precision.score
         val base = parseRaw(track.id, cleanRaw, LyricsSource.LRCLIB, cacheParsed).copy(provider = provider)
         val header = lrcHeaders(cleanRaw)
-        val confidence = confidenceFor(track, header)
-        // Slowed/sped-up versions are accepted only when the synced timing still matches the track;
-        // otherwise the page warns that the lyrics may be out of sync.
         val outOfSync = LyricsMatcher.isSlowedOrSped(track.title) &&
             base.synced != null && !headerDurationMatches(track, header)
-        val parsed = base.copy(confidence = precision.score / 100.0, outOfSync = outOfSync, matchScore = precision.score)
+        val parsed = base.copy(confidence = effectiveScore / 100.0, outOfSync = outOfSync, matchScore = effectiveScore)
         if (cacheParsed && hasTiming(parsed)) parsedCache.put(track.id, parsed)
-        if (BuildConfig.DEBUG) AppLog.d(TAG, "Accepted $provider lyrics score=${precision.score} sync=${base.sync}")
+        if (BuildConfig.DEBUG) AppLog.d(TAG, "Accepted $provider lyrics score=$effectiveScore verified=${precision.verified} sync=${base.sync}")
         return parsed
     }
 
@@ -862,12 +915,7 @@ class LyricsRepository(
 
     private fun okayTitle(track: Track): String = metadataTitle(track)
 
-    private fun providerCacheKey(track: Track): String = listOf(
-        track.id,
-        LyricsPrecision.normalize(track.artist),
-        LyricsPrecision.normalize(okayTitle(track)),
-        track.durationMs.coerceAtLeast(0).toString(),
-    ).joinToString("|")
+    private fun providerCacheKey(track: Track): String = canonicalLyricsCacheKey(track)
 
     private suspend fun cacheProvider(trackId: String, provider: String, payload: String, found: Boolean, score: Int? = null) {
         runCatching {

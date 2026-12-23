@@ -18,7 +18,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
@@ -65,7 +69,8 @@ fun NowPlayingBlendBackground(
                 ),
             ),
         )
-        // 3. Large, soft colour blobs: warm at lower left, vibrant in the middle, cool bottom right.
+        // 3. Large, soft colour blobs with 7-stop cubic-eased alpha falloffs + dithered paint
+        //    to eliminate 8-bit OLED gradient banding.
         if (!low) {
             Spacer(
                 Modifier
@@ -73,25 +78,41 @@ fun NowPlayingBlendBackground(
                     .drawWithCache {
                         val w = size.width
                         val h = size.height
-                        val warm = Brush.radialGradient(
-                            colors = listOf(lightVibrant.copy(alpha = 0.50f), Color.Transparent),
-                            center = Offset(w * 0.16f, h * 0.64f),
-                            radius = w * 0.62f,
-                        )
-                        val soft = Brush.radialGradient(
-                            colors = listOf(vibrant.copy(alpha = 0.38f), Color.Transparent),
-                            center = Offset(w * 0.56f, h * 0.80f),
-                            radius = w * 0.55f,
-                        )
-                        val cool = Brush.radialGradient(
-                            colors = listOf(muted.copy(alpha = 0.44f), Color.Transparent),
-                            center = Offset(w * 0.94f, h * 0.97f),
-                            radius = w * 0.58f,
-                        )
+                        fun cubicRadial(color: Color, peakAlpha: Float, center: Offset, radius: Float): android.graphics.RadialGradient {
+                            val stops = floatArrayOf(0f, 0.16f, 0.33f, 0.50f, 0.67f, 0.84f, 1f)
+                            val colors = IntArray(stops.size) { idx ->
+                                val t = stops[idx]
+                                val inv = 1f - t
+                                val eased = inv * inv * inv
+                                color.copy(alpha = peakAlpha * eased).toArgb()
+                            }
+                            return android.graphics.RadialGradient(
+                                center.x, center.y, radius.coerceAtLeast(1f),
+                                colors, stops, android.graphics.Shader.TileMode.CLAMP,
+                            )
+                        }
+                        val warmPaint = Paint().asFrameworkPaint().apply {
+                            isDither = true
+                            isAntiAlias = true
+                            shader = cubicRadial(lightVibrant, 0.34f, Offset(w * 0.16f, h * 0.64f), w * 0.62f)
+                        }
+                        val softPaint = Paint().asFrameworkPaint().apply {
+                            isDither = true
+                            isAntiAlias = true
+                            shader = cubicRadial(vibrant, 0.30f, Offset(w * 0.56f, h * 0.80f), w * 0.55f)
+                        }
+                        val coolPaint = Paint().asFrameworkPaint().apply {
+                            isDither = true
+                            isAntiAlias = true
+                            shader = cubicRadial(muted, 0.32f, Offset(w * 0.94f, h * 0.97f), w * 0.58f)
+                        }
                         onDrawBehind {
-                            drawRect(warm)
-                            drawRect(soft)
-                            drawRect(cool)
+                            drawIntoCanvas { canvas ->
+                                val native = canvas.nativeCanvas
+                                native.drawRect(0f, 0f, w, h, warmPaint)
+                                native.drawRect(0f, 0f, w, h, softPaint)
+                                native.drawRect(0f, 0f, w, h, coolPaint)
+                            }
                         }
                     },
             )
@@ -119,14 +140,17 @@ fun NowPlayingBlendBackground(
                 )
             }
         }
-        // 5. Readability scrim: nothing over the art, deepening towards the bottom controls.
+        // 5. Readability scrim: 7-stop cubic-eased transition towards the bottom controls.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.40f to Color.Transparent,
-                    0.72f to Color.Black.copy(alpha = 0.22f),
-                    1f to Color.Black.copy(alpha = 0.42f),
+                    0.36f to Color.Transparent,
+                    0.50f to Color.Black.copy(alpha = 0.08f),
+                    0.64f to Color.Black.copy(alpha = 0.22f),
+                    0.78f to Color.Black.copy(alpha = 0.38f),
+                    0.90f to Color.Black.copy(alpha = 0.50f),
+                    1f to Color.Black.copy(alpha = 0.56f),
                 ),
             ),
         )

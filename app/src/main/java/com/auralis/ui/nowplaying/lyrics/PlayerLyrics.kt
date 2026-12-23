@@ -136,6 +136,9 @@ private val WIDE_ALPHA_FALLOFF = listOf(1f, 0.8f, 0.7f, 0.58f, 0.46f)
 private val PHONE_ALPHA_FALLOFF = listOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
 private val BLUR_FALLOFF_DP = listOf(0f, 0.7f, 0.7f, 1.1f, 1.5f)
 
+private fun normalizeSubLine(text: String): String =
+    text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
 /** Lyrics panel and its clock. The frame loop exists only while playing in the foreground. */
 @Composable
 fun PlayerLyrics(
@@ -148,6 +151,8 @@ fun PlayerLyrics(
     onToggleControls: () -> Unit = {},
     onSeek: (Long) -> Unit = {},
     focusAnchorFraction: Float = 0.5f,
+    topFade: androidx.compose.ui.unit.Dp = 44.dp,
+    bottomFade: androidx.compose.ui.unit.Dp = 72.dp,
 ) {
     val clockMs = clockPosition ?: rememberLyricClock(trackKey, playhead, settings.offsetMs)
     val listState = rememberLazyListState()
@@ -189,6 +194,7 @@ fun PlayerLyrics(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .fadingVerticalEdges(topFade = topFade, bottomFade = bottomFade)
                 .padding(horizontal = 22.dp)
                 .onUnclaimedLyricsTap(enabled = true, onTap = onToggleControls),
             contentPadding = PaddingValues(
@@ -285,8 +291,20 @@ private fun LyricPanelRow(
         } else {
             Text(line.text, Modifier.fillMaxWidth(), style = style, maxLines = 3, overflow = TextOverflow.Clip)
         }
-        line.translation?.takeIf(String::isNotBlank)?.let { SubLyricText(it, position, line, style, settings.reduceAnimation) }
-        line.romanization?.takeIf(String::isNotBlank)?.let { SubLyricText(it, position, line, style, settings.reduceAnimation) }
+        val normMain = normalizeSubLine(line.text)
+        val cleanRoman = line.romanization?.takeIf { candidate ->
+            candidate.isNotBlank() &&
+                com.auralis.app.ui.lyrics.LyricsPresentation.containsNonLatin(line.text) &&
+                normalizeSubLine(candidate) != normMain
+        }
+        val cleanTranslation = line.translation?.takeIf { candidate ->
+            val normTrans = normalizeSubLine(candidate)
+            candidate.isNotBlank() &&
+                normTrans != normMain &&
+                normTrans != cleanRoman?.let(::normalizeSubLine)
+        }
+        cleanTranslation?.let { SubLyricText(it, position, line, style, settings.reduceAnimation) }
+        cleanRoman?.let { SubLyricText(it, position, line, style, settings.reduceAnimation) }
         line.background?.let { backing ->
             BackingLyric(backing, line, position, style, active, settings.reduceAnimation, growth)
         }

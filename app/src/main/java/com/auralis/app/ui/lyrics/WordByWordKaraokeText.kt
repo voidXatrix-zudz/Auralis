@@ -32,7 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -132,6 +137,8 @@ private fun horizontalAt(
     return here + (next - here) * (chars - index)
 }
 
+private const val KARAOKE_SWEEP_FEATHER_DP = 28f
+
 private fun ContentDrawScope.sweepText(
     layout: TextLayoutResult,
     revealedChars: Float,
@@ -145,6 +152,7 @@ private fun ContentDrawScope.sweepText(
     }
 
     val rtl = layout.getParagraphDirection(0) == ResolvedTextDirection.Rtl
+    val featherPx = KARAOKE_SWEEP_FEATHER_DP.dp.toPx()
 
     for (visualLine in 0 until layout.lineCount) {
         val lineStart = layout.getLineStart(visualLine)
@@ -169,6 +177,24 @@ private fun ContentDrawScope.sweepText(
             if (clipLeft < clipRight) {
                 clipRect(left = clipLeft, top = top, right = clipRight, bottom = bottom) {
                     this@sweepText.drawContent()
+                }
+            }
+            if (featherPx > 0f) {
+                val from = if (rtl) (safeCut - featherPx).coerceAtLeast(lineLeft) else safeCut
+                val to = if (rtl) safeCut else (safeCut + featherPx).coerceAtMost(lineRight)
+                if (to > from) {
+                    val layer = Rect(from, top, to, bottom)
+                    drawContext.canvas.saveLayer(layer, Paint())
+                    clipRect(left = from, top = top, right = to, bottom = bottom) {
+                        this@sweepText.drawContent()
+                    }
+                    val brush = if (rtl) {
+                        Brush.horizontalGradient(listOf(Color.Transparent, Color.White), startX = from, endX = to)
+                    } else {
+                        Brush.horizontalGradient(listOf(Color.White, Color.Transparent), startX = from, endX = to)
+                    }
+                    drawRect(brush, Offset(from, top), Size(to - from, bottom - top), blendMode = BlendMode.DstIn)
+                    drawContext.canvas.restore()
                 }
             }
         }

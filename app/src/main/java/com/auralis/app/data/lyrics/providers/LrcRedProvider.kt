@@ -34,22 +34,43 @@ class LrcRedProvider(private val http: ProviderHttp) : LyricsProvider {
         videoId: String?,
     ): LyricsResult? = withContext(Dispatchers.IO) {
         if (title.isBlank() || artist.isBlank()) return@withContext null
-        val seconds = durationMs?.let { (it / 1000L).toInt().takeIf { s -> s > 0 } }
-        val url = buildString {
-            append(SEARCH).append("?track=").append(ProviderHttp.encode(title))
-            append("&artist=").append(ProviderHttp.encode(artist))
-            if (!album.isNullOrBlank()) append("&album=").append(ProviderHttp.encode(album))
-            if (seconds != null) append("&duration=").append(seconds)
-        }
-        val body = http.getText(url) ?: return@withContext null
-        val lyricsUrl = pickLrcRedUrl(body, title, artist, durationMs)
+        // Query lrc.red directly instead of duplicating BiniLyricsProvider's binimum endpoint.
+        val query = "$title $artist".trim()
+        val searchUrl = "${DIRECT_BASE}search.json?q=${ProviderHttp.encode(query)}"
+        val body = http.getText(searchUrl) ?: return@withContext null
+        val hits = parseJsonObject(body)?.get("hits") as? kotlinx.serialization.json.JsonArray
             ?: return@withContext LyricsResult(id, null, null)
-        val ttml = http.getText(lyricsUrl) ?: return@withContext null
+        val target = durationMs?.takeIf { it > 0 }
+        val wantedVersion = LyricsMatcher.versionOf(title)
+        var bestId: String? = null
+        var bestDelta = Long.MAX_VALUE
+        for (element in hits) {
+            val row = element as? kotlinx.serialization.json.JsonObject ?: continue
+            val isrc = row.string("isrc")?.takeIf { ISRC_PATTERN.matches(it.uppercase()) }
+            val fallbackId = row.string("id")?.takeIf { it.isNotBlank() }
+            val docId = isrc ?: fallbackId ?: continue
+            val candTitle = row.string("title").orEmpty()
+            val candArtist = row.string("artist").orEmpty()
+            if (LyricsMatcher.versionOf(candTitle) != wantedVersion) continue
+            val candidateMs = row.double("duration")?.takeIf { it > 0 }?.let { (it * 1000).toLong() }
+            if (!LyricsMatcher.matches(title, artist, candTitle, candArtist, target, candidateMs, durationToleranceMs = 3_000L)) {
+                continue
+            }
+            val delta = if (target != null && candidateMs != null) abs(target - candidateMs) else 0L
+            if (bestId == null || delta < bestDelta) {
+                bestId = docId
+                bestDelta = delta
+            }
+        }
+        val chosen = bestId ?: return@withContext LyricsResult(id, null, null)
+        val docUrl = "${DIRECT_BASE}s/$chosen.ttml"
+        val ttml = http.getText(docUrl) ?: return@withContext null
         LyricsResult(id, TtmlParser.parse(ttml), null)
     }
 
     private companion object {
-        const val SEARCH = "https://lyrics-api.binimum.org/"
+        const val DIRECT_BASE = "https://lrc.red/"
+        val ISRC_PATTERN = Regex("[A-Z]{2}[A-Z0-9]{3}\\d{7}")
     }
 }
 

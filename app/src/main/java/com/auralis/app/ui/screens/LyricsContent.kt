@@ -63,16 +63,25 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import com.auralis.ui.nowplaying.lyrics.fadingVerticalEdges
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -208,7 +217,9 @@ fun LyricsContent(
     contentHorizontalPadding: Dp = 14.dp,
     onDark: Boolean = false,
     /** Dissolves the list into the background over this distance at the top and bottom edges. */
-    edgeFade: Dp = 0.dp,
+    edgeFade: Dp = 48.dp,
+    /** Bottom edge dissolve distance (defaults wider for controls clearance). */
+    bottomEdgeFade: Dp = 72.dp,
     /** Changes once the surrounding layout has settled, re-anchoring the active line exactly. */
     reanchorKey: Any? = null,
     /** List padding above the content, as a fraction of the viewport. Defaults to the anchor. */
@@ -327,41 +338,16 @@ fun LyricsContent(
             val topPadding = maxHeight * topPaddingFraction
             val bottomPadding = maxHeight * bottomPaddingFraction
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(28.dp),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            "Finding lyrics...",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
+                loading -> NeonLyricsLoadingSkeleton(
+                    accent = accent,
+                    modifier = Modifier.fillMaxSize().fadingVerticalEdges(edgeFade, bottomEdgeFade),
+                )
                 lines.isNotEmpty() -> Box(
                     Modifier
                         .fillMaxSize()
                         .then(
-                            if (edgeFade > 0.dp) {
-                                Modifier
-                                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                    .drawWithContent {
-                                        drawContent()
-                                        if (size.height > 0f) {
-                                            val band = (edgeFade.toPx() / size.height).coerceIn(0f, 0.4f)
-                                            val mask = Brush.verticalGradient(
-                                                0f to Color.Transparent,
-                                                band to Color.Black,
-                                                1f - band to Color.Black,
-                                                1f to Color.Transparent,
-                                            )
-                                            drawRect(brush = mask, blendMode = BlendMode.DstIn)
-                                        }
-                                    }
+                            if (edgeFade > 0.dp || bottomEdgeFade > 0.dp) {
+                                Modifier.fadingVerticalEdges(topFade = edgeFade, bottomFade = bottomEdgeFade)
                             } else {
                                 Modifier
                             },
@@ -709,6 +695,7 @@ private fun WordSyncText(
                             total += karaokeSegmentWidth(measured, start, end, lineIndex)
                         }
                         var remaining = fraction * total
+                        val featherPx = 28.dp.toPx()
                         for (lineIndex in firstLine..lastLine) {
                             val segmentStart = maxOf(start, measured.getLineStart(lineIndex))
                             val segmentEnd = minOf(end, measured.getLineEnd(lineIndex, visibleEnd = false))
@@ -716,7 +703,29 @@ private fun WordSyncText(
                             val to = measured.getHorizontalPosition(segmentEnd, true)
                             val width = (to - from).coerceAtLeast(0f)
                             val x = if (remaining >= width) to else from + remaining.coerceIn(0f, width)
-                            path.addKaraokeRect(0f, measured.getLineTop(lineIndex), x.coerceIn(0f, size.width), measured.getLineBottom(lineIndex))
+                            val top = measured.getLineTop(lineIndex)
+                            val bottom = measured.getLineBottom(lineIndex)
+                            val cut = x.coerceIn(0f, size.width)
+                            path.addKaraokeRect(0f, top, cut, bottom)
+                            if (remaining < width && featherPx > 0f) {
+                                val featherEnd = (cut + featherPx).coerceAtMost(size.width)
+                                if (featherEnd > cut) {
+                                    clipPath(path) { this@drawWithContent.drawContent() }
+                                    val layer = Rect(cut, top, featherEnd, bottom)
+                                    drawContext.canvas.saveLayer(layer, Paint())
+                                    clipRect(left = cut, top = top, right = featherEnd, bottom = bottom) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawRect(
+                                        Brush.horizontalGradient(listOf(Color.White, Color.Transparent), startX = cut, endX = featherEnd),
+                                        Offset(cut, top),
+                                        Size(featherEnd - cut, bottom - top),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                    drawContext.canvas.restore()
+                                    return@drawWithContent
+                                }
+                            }
                             remaining -= width
                             if (remaining <= 0f) break
                         }
@@ -739,6 +748,60 @@ private fun karaokeSegmentWidth(layout: TextLayoutResult, start: Int, end: Int, 
  * Appends a rectangle to the clip [Path] without allocating a Rect, so refilling the path every
  * frame stays allocation-free.
  */
+/** Shared neon-tinted shimmer skeleton shown while lyrics load across all player surfaces. */
+@Composable
+fun NeonLyricsLoadingSkeleton(
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val transition = rememberInfiniteTransition(label = "neonLyricsSkeleton")
+    val shimmerX by transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1450, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerProgress",
+    )
+    val widths = remember { listOf(0.72f, 0.56f, 0.88f, 0.64f, 0.80f, 0.48f) }
+    val baseColor = accent.copy(alpha = 0.16f)
+    val highlightColor = accent.copy(alpha = 0.44f)
+    Column(
+        modifier = modifier.padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        widths.forEachIndexed { idx, frac ->
+            val height = if (idx == 2) 26.dp else 20.dp
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth(frac)
+                    .height(height)
+                    .drawBehind {
+                        val cr = CornerRadius(size.height / 2f)
+                        val spread = if (idx == 2) 6.dp.toPx() else 3.dp.toPx()
+                        drawRoundRect(
+                            color = accent.copy(alpha = if (idx == 2) 0.18f else 0.08f),
+                            topLeft = Offset(-spread, -spread),
+                            size = Size(size.width + spread * 2f, size.height + spread * 2f),
+                            cornerRadius = CornerRadius((size.height + spread * 2f) / 2f),
+                        )
+                        val offset = shimmerX * size.width
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(baseColor, highlightColor, baseColor),
+                                startX = offset - size.width * 0.45f,
+                                endX = offset + size.width * 0.45f,
+                            ),
+                            cornerRadius = cr,
+                        )
+                    },
+            )
+        }
+    }
+}
+
 private fun Path.addKaraokeRect(left: Float, top: Float, right: Float, bottom: Float) {
     if (right <= left || bottom <= top) return
     moveTo(left, top)
@@ -805,4 +868,16 @@ private fun EmptyLyricsState(
             }
         }
     }
+}
+
+internal const val LYRICS_VISIBLE_BOTTOM_FRACTION = 0.55f
+
+internal fun activeLyricsAnchorFraction(screenHeightPx: Float, lyricsTopPx: Float): Float {
+    val viewportHeight = (screenHeightPx - lyricsTopPx).coerceAtLeast(1f)
+    return ((screenHeightPx * 0.23f - lyricsTopPx) / viewportHeight).coerceIn(0.02f, 0.9f)
+}
+
+internal fun lyricsControlsVisibleBottomFraction(screenHeightPx: Float, lyricsTopPx: Float): Float {
+    val viewportHeight = (screenHeightPx - lyricsTopPx).coerceAtLeast(1f)
+    return ((screenHeightPx * LYRICS_VISIBLE_BOTTOM_FRACTION - lyricsTopPx) / viewportHeight).coerceIn(0f, 1f)
 }
